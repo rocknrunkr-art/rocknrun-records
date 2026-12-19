@@ -1,0 +1,3 @@
+{ "name": "rocknrun-records", "private": true, "version": "1.0.0",
+  "scripts": { "meta": "node scripts/init-meta.cjs", "build": "node scripts/build.cjs", "serve": "node scripts/serve.cjs" },
+  "dependencies": { "exceljs": "^4.4.0" } }

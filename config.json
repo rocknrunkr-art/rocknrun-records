@@ -1,0 +1,8 @@
+{
+  "_안내": "폴더 경로는 이 PC에만 있는 config.local.json에 적습니다(GitHub에 올라가지 않음).",
+  "uploadDirs": [],
+  "metaPath": "",
+  "outDir": "docs/data",
+  "maskNames": false,
+  "privacyContact": ""
+}

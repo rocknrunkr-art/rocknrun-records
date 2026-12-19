@@ -1,0 +1,358 @@
+/* 락앤런 기록실 — 아임웹 코드 위젯용 (데이터: 같은 폴더의 data/)
+   사용: <div class="rr-app" data-view="all" data-series="JTR"></div><script src=".../embed.js"></script>
+   data-view: all | stats | hof | search | cp  */
+(function () {
+  if (window.__rrLoaded) { window.__rrInit && window.__rrInit(); return; }
+  window.__rrLoaded = true;
+  var me = document.currentScript || [].slice.call(document.querySelectorAll('script[src*="embed.js"]')).pop();
+  var BASE = me.src.replace(/[^/]*(\?.*)?$/, '');
+  var VER = (me.src.match(/[?&]v=([^&]+)/) || [])[1] || '';
+  if (!document.querySelector('link[data-rr]')) {
+    var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = BASE + 'embed.css' + (VER ? '?v=' + VER : ''); l.setAttribute('data-rr', '1'); document.head.appendChild(l);
+  }
+  var cache = {};
+  function getJSON(u) { return cache[u] || (cache[u] = fetch(BASE + 'data/' + u + (VER ? '?v=' + VER : '')).then(function (r) { if (!r.ok) throw new Error(u); return r.json(); })); }
+
+  // ---------- 유틸 ----------
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fmt(sec) { if (sec == null) return '-'; var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return h + ':' + (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s; }
+  function fmtHM(sec) { if (sec == null) return '-'; var h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60); if (m === 60) { h++; m = 0; } return h + '시간 ' + (m < 10 ? '0' : '') + m + '분'; }
+  function num(n) { return n == null ? '-' : Number(n).toLocaleString('ko-KR'); }
+  function pct(n) { return n == null ? '-' : (Math.round(n * 10) / 10) + '%'; }
+  function median(a) { if (!a.length) return null; var s = a.slice().sort(function (x, y) { return x - y; }); var h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; }
+  function year(d) { return (d || '').slice(0, 4); }
+  function gName(g) { return g === 'M' ? '남' : g === 'F' ? '여' : '-'; }
+  var STATUS = { FIN: '완주', DNF: 'DNF', DSQ: 'DSQ' };
+  function statusBadge(st, arrived) { return st === 'FIN' ? '<span class="rr-badge fin">완주</span>' : '<span class="rr-badge dnf">' + esc(STATUS[st] || st) + '</span>'; }
+  var FAMILY_LABEL = { 'JTR-100M': 'JTR Miler', 'JTR-100M-RELAY': 'JTR Miler Relay', 'JTR-100K': 'JTR 100', 'JTR-70K': 'JTR 70', 'JTR-38J': 'JTR 40J', 'JTR-38P': 'JTR 38P', 'JTR-20K': 'JTR 20', 'JTR-5K': 'JTR 5', 'JTR-4K-VT': 'JTR 4K-VT', 'CANI-3K': '캐니크로스 3K', 'CANI-DOG6K': '도그트레킹 6K', 'CV-18K': '18K', 'JA-16K': '16K', 'JA-6K': '6K', 'NH-12K': '12K', 'NH-24K': '24K (2025)', 'NH-12K-2025': '12K (2025)' };
+  // 거리순이 아니라 정해진 순서로 보여줄 코스 (작은 수가 먼저)
+  var FAMILY_ORDER = { 'CANI-3K': 1, 'CANI-DOG6K': 2 };
+  function famDist(key) { var m = key.match(/-(?:DOG)?(\d+(?:\.\d+)?)(M\b|M-)?/); if (!m) return 0; return +m[1] * (m[2] ? 1.609 : 1) + (/RELAY/.test(key) ? -0.5 : 0) + (/J$/.test(key) ? 0.1 : 0) + (/-\d{4}$/.test(key) ? -0.01 : 0); }
+
+  // ---------- 차트 (단일 계열 막대) ----------
+  function barChart(items, o) {
+    o = o || {}; var W = (window.innerWidth || 800) < 720 ? 360 : 640, H = o.h || 200, pl = 8, pr = 8, pt = 22, pb = 40;
+    var max = o.max || Math.max.apply(null, items.map(function (d) { return d.v || 0; }).concat([1]));
+    var n = items.length, bw = Math.min(56, (W - pl - pr) / n * 0.6), step = (W - pl - pr) / n;
+    var y = function (v) { return pt + (H - pt - pb) * (1 - v / max); };
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(o.title || '') + '">';
+    [0.5, 1].forEach(function (f) { s += '<line class="grid" x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y(max * f) + '" y2="' + y(max * f) + '"/>'; });
+    s += '<line stroke="#ccc" x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y(0) + '" y2="' + y(0) + '"/>';
+    items.forEach(function (d, i) {
+      var cx = pl + step * i + step / 2, x = cx - bw / 2, yy = y(d.v || 0), hh = Math.max(0, y(0) - yy);
+      var r = Math.min(4, hh, bw / 2);
+      var path = hh > 0 ? 'M' + x + ',' + y(0) + 'V' + (yy + r) + 'Q' + x + ',' + yy + ' ' + (x + r) + ',' + yy + 'H' + (x + bw - r) + 'Q' + (x + bw) + ',' + yy + ' ' + (x + bw) + ',' + (yy + r) + 'V' + y(0) + 'Z' : '';
+      s += '<g data-tip="' + esc(d.tip || '') + '" data-x="' + cx + '" data-y="' + yy + '">';
+      s += '<path class="bar' + (d.dim ? ' dim' : '') + '" d="' + path + '"/>';
+      if (o.labels !== false) s += '<text class="vl" text-anchor="middle" x="' + cx + '" y="' + (yy - 6) + '">' + esc(d.t) + '</text>';
+      s += '<text class="ax" text-anchor="middle" x="' + cx + '" y="' + (H - pb + 16) + '">' + esc(d.l) + '</text>';
+      if (d.l2) s += '<text class="ax" text-anchor="middle" x="' + cx + '" y="' + (H - pb + 30) + '">' + esc(d.l2) + '</text>';
+      s += '<rect class="hit" x="' + (pl + step * i) + '" y="' + pt + '" width="' + step + '" height="' + (H - pt) + '"/></g>';
+    });
+    return '<div class="rr-chart" data-w="' + W + '">' + s + '</svg><div class="rr-tip"></div></div>';
+  }
+  function wireTips(root) {
+    root.querySelectorAll('.rr-chart').forEach(function (ch) {
+      var tip = ch.querySelector('.rr-tip'), svg = ch.querySelector('svg');
+      ch.querySelectorAll('g[data-tip]').forEach(function (g) {
+        g.addEventListener('mouseenter', function () {
+          if (!g.dataset.tip) return; var sc = svg.getBoundingClientRect().width / (+ch.dataset.w || 640);
+          tip.textContent = g.dataset.tip; tip.style.left = (+g.dataset.x * sc) + 'px'; tip.style.top = (+g.dataset.y * sc) + 'px'; tip.style.display = 'block';
+        });
+        g.addEventListener('mouseleave', function () { tip.style.display = 'none'; });
+      });
+    });
+  }
+  function hbars(obj, order) {
+    var keys = order ? order.filter(function (k) { return obj[k]; }) : Object.keys(obj).sort(function (a, b) { return obj[b] - obj[a]; });
+    var tot = keys.reduce(function (a, k) { return a + obj[k]; }, 0), max = Math.max.apply(null, keys.map(function (k) { return obj[k]; }).concat([1]));
+    if (!keys.length) return '<div class="rr-muted">해당 없음</div>';
+    return keys.map(function (k) { return '<div class="rr-hbar" title="' + esc(k + ' ' + obj[k] + '명') + '"><span>' + esc(k) + '</span><i style="width:' + (obj[k] / max * 100) + '%"></i><span>' + num(obj[k]) + '명 · ' + Math.round(obj[k] / tot * 100) + '%</span></div>'; }).join('');
+  }
+
+  // ---------- 앱 ----------
+  function App(el) {
+    var view = el.getAttribute('data-view') || 'all';
+    var S = { tab: view === 'all' ? 'stats' : view, series: el.getAttribute('data-series') || 'JTR', family: null, course: null, q: '', runner: null, page: 0, filter: '', gfilter: '', showCp: false, cpTarget: null, cpCourse: null };
+    var D, C = {}, K = {}, F = {};
+    el.classList.add('rr');
+    el.innerHTML = '<div class="rr-loading">기록을 불러오는 중…</div>';
+    getJSON('summary.json').then(function (d) {
+      D = d; d.contests.forEach(function (c) { C[c.id] = c; }); d.courses.forEach(function (c) { K[c.id] = c; }); d.families.forEach(function (f) { F[f.key] = f; });
+      if (!d.series.some(function (s) { return s.code === S.series; })) S.series = d.series[0].code;
+      var hash = decodeURIComponent((location.hash.match(/rr=([^&]+)/) || [])[1] || '');
+      if (hash.indexOf('search:') === 0 && (view === 'all' || view === 'search')) { S.tab = 'search'; S.q = hash.slice(7); }
+      render();
+    }).catch(function () { el.innerHTML = '<div class="rr-empty">기록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</div>'; });
+
+    function famLabel(k) { return FAMILY_LABEL[k] || (F[k] ? F[k].label : k); }
+    function famsOf(series, pred) { return D.families.filter(function (f) { return f.series === series && (!pred || pred(f)); }).sort(function (a, b) { var oa = FAMILY_ORDER[a.key], ob = FAMILY_ORDER[b.key]; if (oa && ob) return oa - ob; return famDist(b.key) - famDist(a.key); }); }
+    function seriesChips() {
+      var list = D.series.slice().sort(function (a, b) { return (a.code === 'JTR' ? -1 : 0) - (b.code === 'JTR' ? -1 : 0) || b.contests.length - a.contests.length; });
+      return '<div class="rr-row-label">대회</div><div class="rr-chips">' + list.map(function (s) { return '<button class="rr-chip" data-series="' + s.code + '" aria-pressed="' + (s.code === S.series) + '">' + esc(s.name) + '<small>' + s.contests.length + '회</small></button>'; }).join('') + '</div>';
+    }
+    function seriesSummary() {
+      var sr = D.series.filter(function (s) { return s.code === S.series; })[0];
+      if (!sr || !sr.starters) return '';
+      var yrs = sr.years[0] === sr.years[1] ? sr.years[0] : sr.years[0] + '~' + sr.years[1];
+      return '<div class="rr-sum"><b>' + esc(sr.name) + '</b><span>' + yrs + ' · ' + sr.contests.length + '회 개최</span>' +
+        '<span>누적 출발 <strong>' + num(sr.starters) + '명</strong></span>' +
+        '<span>완주 <strong>' + num(sr.finishers) + '명</strong> (' + pct(sr.finishers / sr.starters * 100) + ')</span>' +
+        '<span><strong>' + num(sr.people) + '명</strong>이 달렸습니다</span></div>';
+    }
+    function familyChips(fams) {
+      if (!fams.some(function (f) { return f.key === S.family; })) S.family = fams.length ? fams[0].key : null;
+      return '<div class="rr-row-label">코스</div><div class="rr-chips">' + fams.map(function (f) { return '<button class="rr-chip" data-family="' + f.key + '" aria-pressed="' + (f.key === S.family) + '">' + esc(famLabel(f.key)) + '</button>'; }).join('') + '</div>';
+    }
+    function courseTitle(c) { var ct = C[c.contestId]; return (ct.edition ? '제' + ct.edition + '회 ' : '') + year(c.date) + ' · ' + c.label; }
+    function tabs() {
+      if (view !== 'all') return '';
+      var T = [['stats', '대회·코스 통계'], ['hof', '명예의 전당'], ['search', '내 기록 찾기'], ['cp', 'CP 예상 도착']];
+      return '<div class="rr-tabs" role="tablist">' + T.map(function (t) { return '<button class="rr-tab" role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>';
+    }
+
+    function render() {
+      var body = S.tab === 'stats' ? vStats() : S.tab === 'hof' ? vHof() : S.tab === 'search' ? vSearch() : vCp();
+      el.innerHTML = tabs() + '<div class="rr-body">' + body + '</div><div class="rr-note">기록 기준일 ' + esc(D.built.slice(0, 10)) + ' · 락앤런</div>' +
+        '<div class="rr-privacy">기록실에는 대회 참가자의 이름·성별·연령대·기록이 공개됩니다. 본인 기록의 공개를 원하지 않으시면 대회명·배번·이름을 적어 락앤런으로 요청해 주세요. 확인 후 이름을 가리거나 기록을 내려 드립니다.' + (D.contact ? ' (문의: ' + esc(D.contact) + ')' : '') + '</div>';
+      wireTips(el);
+      after.forEach(function (f) { f(); }); after = [];
+    }
+    var after = [];
+
+    // ---------- 1. 통계 ----------
+    function vStats() {
+      var fams = famsOf(S.series);
+      var h = seriesChips() + seriesSummary() + familyChips(fams);
+      var f = F[S.family]; if (!f) return h;
+      var cs = f.courses.map(function (id) { return K[id]; });
+      var real = cs.filter(function (c) { return !c.shortened; });
+      var st = real.reduce(function (a, c) { return a + c.stats.starters; }, 0), fi = real.reduce(function (a, c) { return a + c.stats.finishers; }, 0);
+      var crM = f.hof && f.hof.M[0], crF = f.hof && f.hof.F[0];
+      h += '<div class="rr-tiles">' +
+        '<div class="rr-tile"><span>개최</span><b>' + cs.length + '회</b><em>' + year(cs[0].date) + '~' + year(cs[cs.length - 1].date) + '</em></div>' +
+        '<div class="rr-tile"><span>누적 출발</span><b>' + num(cs.reduce(function (a, c) { return a + c.stats.starters; }, 0)) + '명</b><em>출발자 기준</em></div>' +
+        '<div class="rr-tile"><span>누적 완주율</span><b>' + pct(fi / st * 100) + '</b><em>' + num(fi) + ' / ' + num(st) + (real.length < cs.length ? ' · 단축 회차 제외' : '') + '</em></div>' +
+        (f.noRank ? '' : '<div class="rr-tile"><span>코스기록 남</span><b>' + (crM ? fmt(crM.sec) : '-') + '</b><em>' + (crM ? esc(crM.name) + ' · ' + year(K[crM.course].date) : '') + '</em></div>' +
+        '<div class="rr-tile"><span>코스기록 여</span><b>' + (crF ? fmt(crF.sec) : '-') + '</b><em>' + (crF ? esc(crF.name) + ' · ' + year(K[crF.course].date) : '') + '</em></div>') +
+        '</div>';
+      var items = cs.map(function (c) { var ct = C[c.contestId]; return { v: c.stats.rate, t: pct(c.stats.rate), l: (ct.edition ? ct.edition + '회' : year(c.date)), l2: c.shortened ? '단축' : c.date.slice(2, 7).replace('-', '.'), dim: c.shortened, tip: courseTitle(c) + ' 완주율 ' + pct(c.stats.rate) + ' (' + c.stats.finishers + '/' + c.stats.starters + ')' }; });
+      var items2 = cs.map(function (c) { var ct = C[c.contestId]; return { v: c.stats.starters, t: num(c.stats.starters), l: (ct.edition ? ct.edition + '회' : year(c.date)), l2: c.date.slice(2, 7).replace('-', '.'), dim: c.shortened, tip: courseTitle(c) + ' 출발 ' + num(c.stats.starters) + '명' }; });
+      h += '<div class="rr-grid2"><div><h3>회차별 완주율</h3>' + barChart(items, { max: 100, title: '회차별 완주율' }) + '</div><div><h3>회차별 출발 인원</h3>' + barChart(items2, { title: '회차별 출발 인원' }) + '</div></div>';
+      if (cs.some(function (c) { return c.shortened; })) h += '<div class="rr-note">옅은 막대는 코스를 줄여 운영한 회차입니다. 누적 완주율과 코스기록에서 뺐습니다.</div>';
+      if (!cs.some(function (c) { return c.id === S.course; })) S.course = cs[cs.length - 1].id;
+      h += '<h3>회차별 기록 <span class="rr-muted" style="font-size:12px;font-weight:400">줄을 누르면 아래에 상세가 나옵니다</span></h3><div class="rr-scroll"><table><thead><tr><th>대회</th><th>날짜</th><th class="n">출발</th><th class="n">완주</th><th class="n">완주율</th><th class="n">1위 남</th><th class="n">1위 여</th><th class="n">완주 중앙값</th></tr></thead><tbody>' +
+        cs.slice().reverse().map(function (c) { return '<tr class="rr-click' + (c.id === S.course ? ' rr-sel' : '') + '" data-course="' + c.id + '"><td>' + esc(courseTitle(c)) + (c.shortened ? '<span class="rr-badge short">단축</span>' : '') + '</td><td>' + c.date + '</td><td class="n">' + num(c.stats.starters) + '</td><td class="n">' + num(c.stats.finishers) + '</td><td class="n">' + pct(c.stats.rate) + '</td><td class="n">' + fmt(c.stats.bestM) + '</td><td class="n">' + fmt(c.stats.bestF) + '</td><td class="n">' + fmt(c.stats.median) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      h += '<div id="rr-detail"></div>';
+      after.push(function () { courseDetail(K[S.course]); });
+      return h;
+    }
+
+    function courseDetail(c) {
+      var box = el.querySelector('#rr-detail'); if (!box) return;
+      box.innerHTML = '<div class="rr-loading">불러오는 중…</div>';
+      getJSON('c/' + c.id + '.json').then(function (d) {
+        var rows = d.rows, s = c.stats;
+        var h = '<h3>' + esc(C[c.contestId].title) + ' · ' + esc(c.label) + '</h3>';
+        var meta = [c.distance ? c.distance + 'km' : '', c.elevation ? '상승 ' + num(c.elevation) + 'm' : '', c.cutoff ? '제한 ' + c.cutoff : '', c.startClock ? c.startClock + ' 출발' : ''].filter(Boolean).join(' · ');
+        if (meta) h += '<p class="rr-sub">' + esc(meta) + '</p>';
+        h += '<div class="rr-tiles">' + (s.entries ? '<div class="rr-tile"><span>신청</span><b>' + num(s.entries) + '</b><em>미출발 ' + num(s.entries - s.starters) + '명 · ' + pct((s.entries - s.starters) / s.entries * 100) + '</em></div>' : '') + '<div class="rr-tile"><span>출발</span><b>' + num(s.starters) + '</b><em>남 ' + num(s.male) + ' · 여 ' + num(s.female) + '</em></div><div class="rr-tile"><span>완주</span><b>' + num(s.finishers) + '</b><em>완주율 ' + pct(s.rate) + '</em></div><div class="rr-tile"><span>평균 완주 기록</span><b>' + fmt(s.mean) + '</b><em>중앙값 ' + fmt(s.median) + '</em></div><div class="rr-tile"><span>완주 마감</span><b>' + fmt(s.last) + '</b><em>마지막 완주자</em></div></div>';
+        // 완주 기록 분포
+        var fins = rows.filter(function (r) { return r[4] === 'FIN' && r[5] != null; }).map(function (r) { return r[5]; });
+        if (fins.length > 4) {
+          var lo = Math.min.apply(null, fins), hi = Math.max.apply(null, fins), raw = (hi - lo) / 10;
+          var steps = [300, 600, 900, 1800, 3600, 7200], bw = steps.filter(function (x) { return x >= raw; })[0] || 7200;
+          var b0 = Math.floor(lo / bw) * bw, bins = [];
+          for (var t = b0; t <= hi; t += bw) bins.push({ a: t, n: 0 });
+          fins.forEach(function (v) { bins[Math.min(bins.length - 1, Math.floor((v - b0) / bw))].n++; });
+          var lab = function (sec) { var hh = Math.floor(sec / 3600), mm = Math.round(sec % 3600 / 60); return hh + ':' + (mm < 10 ? '0' : '') + mm; };
+          h += '<h3>완주 기록 분포</h3>' + barChart(bins.map(function (b) { return { v: b.n, t: b.n || '', l: lab(b.a), tip: lab(b.a) + '~' + lab(b.a + bw) + ' 완주 ' + b.n + '명' }; }), { title: '완주 기록 분포', h: 180 });
+        }
+        h += '<div class="rr-grid2"><div><h3>연령대 (출발자)</h3>' + hbars(s.ages, ['10대', '20대', '30대', '40대', '50대', '60대', '70대', '80대']) + '</div><div><h3>미완주 사유</h3>' + hbars(s.reasons) +
+          (Object.keys(s.lastCp).length ? '<h3>미완주자가 마지막으로 통과한 지점</h3>' + hbars(s.lastCp, ['출발'].concat(c.cpNames.map(function (_, i) { return 'CP' + (i + 1); }))) : '') + '</div></div>';
+        if (c.cpNames.length) {
+          h += '<h3>CP별 통과 기록 (완주자 중앙값)</h3><div class="rr-scroll"><table><thead><tr><th>지점</th><th class="n">출발 후 경과</th><th class="n">통과 시각</th></tr></thead><tbody>' +
+            c.cpNames.map(function (n, i) { return '<tr><td>CP' + (i + 1) + ' ' + esc(n) + '</td><td class="n">' + fmt(s.cpMedian[i]) + '</td><td class="n">' + clockAt(c.startClock, s.cpMedian[i]) + '</td></tr>'; }).join('') +
+            '<tr><td>피니시</td><td class="n">' + fmt(s.median) + '</td><td class="n">' + clockAt(c.startClock, s.median) + '</td></tr></tbody></table></div>';
+        }
+        h += '<h3>전체 기록</h3><div class="rr-flex" style="margin-bottom:10px"><input class="rr-input" id="rr-filter" placeholder="이름 또는 배번" value="' + esc(S.filter) + '" style="max-width:220px;padding:8px 12px;font-size:14px">' +
+          ['', 'M', 'F'].map(function (g) { return '<button class="rr-chip" data-gf="' + g + '" aria-pressed="' + (S.gfilter === g) + '">' + (g ? gName(g) : '전체') + '</button>'; }).join('') +
+          (c.cpNames.length ? '<button class="rr-chip" data-showcp="1" aria-pressed="' + S.showCp + '">CP 기록 보기</button>' : '') + '</div><div id="rr-results"></div>';
+        box.innerHTML = h; wireTips(box);
+        var inp = box.querySelector('#rr-filter');
+        inp.addEventListener('input', function () { S.filter = inp.value; S.page = 0; results(c, rows); });
+        results(c, rows);
+      }).catch(function () { box.innerHTML = '<div class="rr-empty">기록 파일을 불러오지 못했습니다.</div>'; });
+    }
+    function clockAt(start, sec) {
+      if (!start || sec == null) return '-';
+      var p = start.split(':'), t = (+p[0]) * 3600 + (+p[1]) * 60 + sec, d = Math.floor(t / 86400); t = t % 86400;
+      var h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60);
+      return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m + (d ? ' <span class="rr-muted">+' + d + '일</span>' : '');
+    }
+    function results(c, rows) {
+      var box = el.querySelector('#rr-results'); if (!box) return;
+      var q = S.filter.trim();
+      var list = rows.filter(function (r) { return (!S.gfilter || r[2] === S.gfilter) && (!q || String(r[1]).indexOf(q) >= 0 || String(r[0]) === q); });
+      var per = 50, pages = Math.max(1, Math.ceil(list.length / per)); if (S.page >= pages) S.page = 0;
+      var show = list.slice(S.page * per, S.page * per + per);
+      var extraH = rows.some(function (r) { return r[9]; }) ? (/CANI/.test(c.family) ? '반려견' : '팀') : '';
+      var h = '<div class="rr-scroll"><table><thead><tr><th class="n">순위</th><th>배번</th><th>이름</th><th>성별</th><th>연령대</th><th class="n">기록</th><th class="n">성별순위</th>' + (extraH ? '<th>' + extraH + '</th>' : '') +
+        (S.showCp ? c.cpNames.map(function (n, i) { return '<th class="n" title="' + esc(n) + '">CP' + (i + 1) + '</th>'; }).join('') : '') + '</tr></thead><tbody>';
+      h += show.map(function (r) {
+        return '<tr class="rr-click" data-rid="' + r[11] + '" data-name="' + esc(r[1]) + '"><td class="n">' + (c.noRank ? '-' : (r[6] || '-')) + '</td><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td>' + gName(r[2]) + '</td><td>' + esc(r[3]) + '</td><td class="n">' + (r[4] === 'FIN' ? fmt(r[5]) : statusBadge(r[4]) + (r[10] ? ' <span class="rr-muted" style="font-size:12px">' + esc(r[10]) + '</span>' : '')) + '</td><td class="n">' + (c.noRank ? '-' : (r[7] || '-')) + '</td>' +
+          (extraH ? '<td>' + esc(r[9]) + '</td>' : '') + (S.showCp ? r[8].map(function (t) { return '<td class="n">' + fmt(t) + '</td>'; }).join('') : '') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+      if (!list.length) h = '<div class="rr-empty">맞는 기록이 없습니다.</div>';
+      if (pages > 1) h += '<div class="rr-pager"><button class="rr-chip" data-pg="-1"' + (S.page ? '' : ' disabled') + '>이전</button><span style="padding:6px">' + (S.page + 1) + ' / ' + pages + '</span><button class="rr-chip" data-pg="1"' + (S.page < pages - 1 ? '' : ' disabled') + '>다음</button></div>';
+      box.innerHTML = h;
+      box._ctx = { c: c, rows: rows };
+    }
+
+    // ---------- 2. 명예의 전당 ----------
+    function vHof() {
+      var fams = famsOf(S.series, function (f) { return !f.noRank && f.hof && (f.hof.M.length || f.hof.F.length); });
+      var h = seriesChips() + familyChips(fams);
+      var f = F[S.family]; if (!f) return h + '<div class="rr-empty">순위를 매기는 코스가 없습니다.</div>';
+      function top(list, g) {
+        return '<div class="rr-card"><h3 style="margin-top:0">' + gName(g) + '자 TOP 10</h3><table><thead><tr><th></th><th>이름</th><th class="n">기록</th><th>대회</th></tr></thead><tbody>' +
+          (list.length ? list.map(function (x, i) { return '<tr class="rr-click" data-rid="' + x.rid + '" data-name="' + esc(x.name) + '"><td><span class="rr-medal' + (i < 3 ? ' m' + (i + 1) : '') + '">' + (i + 1) + '</span></td><td>' + esc(x.name) + '</td><td class="n"><b>' + fmt(x.sec) + '</b></td><td class="rr-muted">' + esc(courseTitle(K[x.course])) + '</td></tr>'; }).join('') : '<tr><td colspan="4" class="rr-muted">기록 없음</td></tr>') + '</tbody></table></div>';
+      }
+      h += '<p class="rr-sub" style="margin-top:14px">선수별 이 코스 최고 기록 기준입니다. 코스를 줄여 운영한 회차는 넣지 않았습니다.</p>';
+      h += '<div class="rr-grid2">' + top(f.hof.M, 'M') + top(f.hof.F, 'F') + '</div>';
+      // 연도별 우승자
+      var byC = {};
+      f.winners.forEach(function (w) { (byC[w.course] = byC[w.course] || {})[w.g] = w; });
+      var cids = f.courses.filter(function (id) { return byC[id]; }).reverse();
+      if (cids.length) {
+        h += '<h3>역대 우승자</h3><div class="rr-scroll"><table><thead><tr><th>대회</th><th>남자</th><th class="n">기록</th><th>여자</th><th class="n">기록</th></tr></thead><tbody>' +
+          cids.map(function (id) { var m = byC[id].M, w = byC[id].F; return '<tr><td>' + esc(courseTitle(K[id])) + '</td><td>' + (m ? esc(m.name) : '-') + '</td><td class="n">' + fmt(m && m.sec) + '</td><td>' + (w ? esc(w.name) : '-') + '</td><td class="n">' + fmt(w && w.sec) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      }
+      // 다회 완주자
+      var L = D.legends.slice(0, 30);
+      h += '<h3>락앤런 다회 완주자</h3><p class="rr-sub">락앤런이 운영한 모든 대회의 완주 횟수입니다(릴레이·도그트레킹 제외). 동명이인은 생년월일로 구분했습니다.</p><div class="rr-scroll"><table><thead><tr><th class="n">#</th><th>이름</th><th>성별</th><th class="n">완주</th><th class="n">대회 수</th></tr></thead><tbody>' +
+        L.map(function (x, i) { return '<tr class="rr-click" data-rid="' + x.rid + '" data-name="' + esc(x.name) + '"><td class="n">' + (i + 1) + '</td><td>' + esc(x.name) + '</td><td>' + gName(x.g) + '</td><td class="n"><b>' + x.finishes + '회</b></td><td class="n">' + x.contests + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      return h;
+    }
+
+    // ---------- 3. 내 기록 찾기 ----------
+    var R = null;
+    function vSearch() {
+      var h = '<h2>내 기록 찾기</h2><p class="rr-sub">이름을 넣으면 락앤런 대회 기록을 모두 모아 보여 줍니다.</p><form class="rr-flex" id="rr-sform"><input class="rr-input" id="rr-q" placeholder="이름 (예: 홍길동)" value="' + esc(S.q) + '" autocomplete="off"><button class="rr-btn">검색</button></form><div id="rr-sres" style="margin-top:16px"></div>';
+      after.push(function () {
+        var f = el.querySelector('#rr-sform');
+        f.addEventListener('submit', function (e) { e.preventDefault(); S.q = el.querySelector('#rr-q').value.trim(); S.runner = null; doSearch(); });
+        if (S.q) doSearch();
+      });
+      return h;
+    }
+    function loadRunners() { return R ? Promise.resolve(R) : getJSON('runners.json').then(function (d) { R = d; return d; }); }
+    function doSearch() {
+      var box = el.querySelector('#rr-sres'); if (!box) return;
+      if (S.q.length < 2 && !S.runner) { box.innerHTML = '<div class="rr-muted">두 글자 이상 넣어 주세요.</div>'; return; }
+      box.innerHTML = '<div class="rr-loading">찾는 중…</div>';
+      loadRunners().then(function (all) {
+        if (S.runner) { var p = all.filter(function (x) { return x[0] === S.runner; })[0]; if (p) return profile(box, p); }
+        var q = S.q.replace(/\s+/g, '');
+        var hit = all.filter(function (x) { return x[1].replace(/\s+/g, '') === q; });
+        if (!hit.length) hit = all.filter(function (x) { return x[1].indexOf(q) >= 0; }).slice(0, 50);
+        if (!hit.length) { box.innerHTML = '<div class="rr-empty">"' + esc(S.q) + '" 이름의 기록이 없습니다.</div>'; return; }
+        if (hit.length === 1) return profile(box, hit[0]);
+        box.innerHTML = '<p class="rr-sub">' + hit.length + '명이 있습니다. 본인 기록을 골라 주세요(같은 이름이라도 생년월일이 다르면 따로 나옵니다).</p><table><thead><tr><th>이름</th><th>성별</th><th>첫 대회</th><th class="n">출전</th><th class="n">완주</th></tr></thead><tbody>' +
+          hit.map(function (x) { var recs = x[3].slice().sort(function (a, b) { return K[a[0]].date.localeCompare(K[b[0]].date); }); return '<tr class="rr-click" data-rid="' + x[0] + '"><td>' + esc(x[1]) + '</td><td>' + gName(x[2]) + '</td><td>' + esc(courseTitle(K[recs[0][0]])) + ' <span class="rr-muted">' + esc(C[K[recs[0][0]].contestId].seriesName) + '</span></td><td class="n">' + recs.length + '</td><td class="n">' + recs.filter(function (r) { return r[1] === 'FIN'; }).length + '</td></tr>'; }).join('') + '</tbody></table>';
+      });
+    }
+    function profile(box, p) {
+      var recs = p[3].slice().sort(function (a, b) { return K[b[0]].date.localeCompare(K[a[0]].date); });
+      var fins = recs.filter(function (r) { return r[1] === 'FIN' && !K[r[0]].noRank; });
+      var pb = {};
+      fins.forEach(function (r) { var c = K[r[0]]; if (c.shortened) return; var k = c.family; if (!pb[k] || r[2] < pb[k][2]) pb[k] = r; });
+      var famCount = {}; fins.forEach(function (r) { famCount[K[r[0]].family] = (famCount[K[r[0]].family] || 0) + 1; });
+      var badges = [];
+      Object.keys(famCount).forEach(function (k) { if (famCount[k] >= 2) badges.push(C[K[fins.filter(function (r) { return K[r[0]].family === k; })[0][0]].contestId].seriesName.replace(/트레일레이스|레이스/, '') + ' ' + famLabel(k) + ' ' + famCount[k] + '회 완주'); });
+      var jtr = Object.keys(famCount).filter(function (k) { return /^JTR-(100M|100K|70K|38J|38P|20K)$/.test(k); });
+      if (jtr.length >= 3) badges.unshift('장수 ' + jtr.length + '개 코스 완주');
+      var series = {}; recs.forEach(function (r) { series[C[K[r[0]].contestId].series] = 1; });
+      if (Object.keys(series).length >= 3) badges.unshift('락앤런 ' + Object.keys(series).length + '개 시리즈 출전');
+      var h = (S.q && !S.single ? '<button class="rr-chip" id="rr-back">← 검색 결과</button>' : '') +
+        '<h2 style="margin-top:12px">' + esc(p[1]) + ' <span class="rr-muted" style="font-size:15px;font-weight:600">' + gName(p[2]) + '</span></h2>' +
+        (badges.length ? '<div class="rr-chips" style="margin-top:8px">' + badges.map(function (b) { return '<span class="rr-badge fin" style="font-size:12px;padding:4px 10px">' + esc(b) + '</span>'; }).join('') + '</div>' : '') +
+        '<div class="rr-tiles"><div class="rr-tile"><span>출전</span><b>' + recs.length + '회</b></div><div class="rr-tile"><span>완주</span><b>' + recs.filter(function (r) { return r[1] === 'FIN'; }).length + '회</b></div><div class="rr-tile"><span>출전한 대회</span><b>' + Object.keys(series).length + '개</b><em>시리즈 기준</em></div></div>';
+      var pbk = Object.keys(pb).sort(function (a, b) { return famDist(b) - famDist(a); });
+      if (pbk.length) h += '<h3>코스별 최고 기록</h3><div class="rr-scroll"><table><thead><tr><th>코스</th><th class="n">최고 기록</th><th>대회</th><th class="n">순위</th></tr></thead><tbody>' +
+        pbk.map(function (k) { var r = pb[k], c = K[r[0]]; return '<tr><td>' + esc(C[c.contestId].seriesName) + ' ' + esc(famLabel(k)) + '</td><td class="n"><b>' + fmt(r[2]) + '</b></td><td>' + esc(courseTitle(c)) + '</td><td class="n">' + (r[3] ? r[3] + '위 / ' + num(c.stats.finishers) : '-') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      h += '<h3>전체 기록</h3><div class="rr-scroll"><table><thead><tr><th>날짜</th><th>대회</th><th>코스</th><th class="n">기록</th><th class="n">전체 순위</th><th class="n">성별 순위</th></tr></thead><tbody>' +
+        recs.map(function (r) { var c = K[r[0]], ct = C[c.contestId]; var isPb = pb[c.family] === r && fins.filter(function (x) { return K[x[0]].family === c.family; }).length > 1;
+          return '<tr><td>' + c.date + '</td><td>' + esc(ct.title) + '</td><td>' + esc(c.label) + '</td><td class="n">' + (r[1] === 'FIN' ? fmt(r[2]) + (isPb ? ' <span class="rr-pb">PB</span>' : '') : statusBadge(r[1])) + '</td><td class="n">' + (r[3] && !c.noRank ? r[3] + ' / ' + num(c.stats.finishers) : '-') + '</td><td class="n">' + (r[4] && !c.noRank ? r[4] + '위' : '-') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      h += '<p class="rr-note">기록이 다르거나 빠졌다면 락앤런으로 알려 주세요.</p>';
+      box.innerHTML = h;
+      var back = box.querySelector('#rr-back'); if (back) back.addEventListener('click', function () { S.runner = null; doSearch(); });
+    }
+
+    // ---------- 4. CP 예상 도착 ----------
+    function vCp() {
+      var ok = function (f) { return f.courses.some(function (id) { var c = K[id]; return !c.shortened && !c.noRank && c.cpNames.length && c.stats.finishers >= 20; }); };
+      var fams = famsOf(S.series, ok);
+      var h = '<h2>CP 예상 도착 시간</h2><p class="rr-sub">목표 완주 기록을 고르면, 지난 대회에서 비슷한 기록으로 완주한 선수들의 CP 통과 기록으로 지점별 예상 시각을 계산합니다.</p>' + seriesChips() + familyChips(fams);
+      var f = F[S.family]; if (!f) return h + '<div class="rr-empty">CP 기록이 있는 코스가 없습니다.</div>';
+      var cands = f.courses.map(function (id) { return K[id]; }).filter(function (c) { return !c.shortened && !c.noRank && c.cpNames.length && c.stats.finishers >= 20; });
+      if (!cands.some(function (c) { return c.id === S.cpCourse; })) S.cpCourse = cands[cands.length - 1].id;
+      var c = K[S.cpCourse];
+      if (S.cpTarget == null || S.cpTarget < c.stats.best || S.cpTarget > c.stats.last) S.cpTarget = Math.round(c.stats.median / 900) * 900;
+      var opts = []; for (var t = Math.ceil(c.stats.best / 900) * 900; t <= c.stats.last; t += 900) opts.push(t);
+      if (opts.indexOf(S.cpTarget) < 0) S.cpTarget = opts[Math.floor(opts.length / 2)];
+      h += '<div class="rr-row-label">기준 대회</div><div class="rr-chips">' + cands.map(function (x) { return '<button class="rr-chip" data-cpc="' + x.id + '" aria-pressed="' + (x.id === S.cpCourse) + '">' + esc(courseTitle(x)) + '</button>'; }).join('') + '</div>';
+      h += '<div class="rr-row-label">목표 완주 기록</div><select class="rr-input" id="rr-target" style="max-width:200px">' + opts.map(function (t) { return '<option value="' + t + '"' + (t === S.cpTarget ? ' selected' : '') + '>' + fmtHM(t) + '</option>'; }).join('') + '</select>';
+      h += '<div id="rr-cpres" style="margin-top:16px"><div class="rr-loading">계산 중…</div></div>';
+      after.push(function () {
+        el.querySelector('#rr-target').addEventListener('change', function (e) { S.cpTarget = +e.target.value; cpCalc(c); });
+        cpCalc(c);
+      });
+      return h;
+    }
+    function cpCalc(c) {
+      var box = el.querySelector('#rr-cpres');
+      getJSON('c/' + c.id + '.json').then(function (d) {
+        var T = S.cpTarget;
+        var fins = d.rows.filter(function (r) { return r[4] === 'FIN' && r[5]; });
+        var near = fins.slice().sort(function (a, b) { return Math.abs(a[5] - T) - Math.abs(b[5] - T); }).slice(0, Math.max(15, Math.min(40, Math.round(fins.length * 0.1))));
+        var faster = fins.filter(function (r) { return r[5] <= T; }).length;
+        var rows = c.cpNames.map(function (n, i) {
+          var ratios = near.map(function (r) { return r[8][i] != null ? r[8][i] / r[5] : null; }).filter(function (v) { return v != null && v > 0 && v < 1; });
+          var e = ratios.length >= 5 ? Math.round(median(ratios) * T) : null;
+          return { n: 'CP' + (i + 1) + ' ' + n, e: e, k: ratios.length };
+        });
+        var h = '<div class="rr-tiles"><div class="rr-tile"><span>목표 기록</span><b>' + fmt(T) + '</b><em>' + esc(courseTitle(c)) + ' 기준</em></div><div class="rr-tile"><span>이 기록이면</span><b>상위 ' + Math.max(1, Math.round(faster / fins.length * 100)) + '%</b><em>완주자 ' + num(fins.length) + '명 중 ' + num(faster) + '번째 안팎</em></div><div class="rr-tile"><span>참고한 선수</span><b>' + near.length + '명</b><em>' + fmt(near.reduce(function (a, r) { return Math.min(a, r[5]); }, 1e9)) + ' ~ ' + fmt(near.reduce(function (a, r) { return Math.max(a, r[5]); }, 0)) + ' 완주자</em></div></div>';
+        h += '<div class="rr-scroll"><table><thead><tr><th>지점</th><th class="n">출발 후 경과</th><th class="n">예상 통과 시각</th><th class="n">지난 대회 중앙값</th></tr></thead><tbody>' +
+          rows.map(function (r, i) { return '<tr><td>' + esc(r.n) + '</td><td class="n">' + fmt(r.e) + '</td><td class="n rr-cp-clock">' + clockAt(c.startClock, r.e) + '</td><td class="n rr-muted">' + fmt(c.stats.cpMedian[i]) + '</td></tr>'; }).join('') +
+          '<tr><td><b>피니시</b></td><td class="n">' + fmt(T) + '</td><td class="n rr-cp-clock">' + clockAt(c.startClock, T) + '</td><td class="n rr-muted">' + fmt(c.stats.median) + '</td></tr></tbody></table></div>';
+        h += '<p class="rr-note">출발 시각(' + esc(c.startClock || '-') + ')과 CP 위치는 ' + esc(courseTitle(c)) + ' 기준입니다. 올해 코스·출발 시각·컷오프는 대회 공지를 꼭 확인하세요.' + (c.cutoff ? ' 제한시간: ' + esc(c.cutoff) : '') + '</p>';
+        box.innerHTML = h;
+      });
+    }
+
+    // ---------- 이벤트 ----------
+    el.addEventListener('click', function (e) {
+      var t = e.target.closest('button, tr.rr-click'); if (!t || !el.contains(t)) return;
+      var ds = t.dataset;
+      if (ds.tab) { S.tab = ds.tab; render(); }
+      else if (ds.series) { S.series = ds.series; S.family = null; S.course = null; S.cpCourse = null; S.cpTarget = null; render(); }
+      else if (ds.family) { S.family = ds.family; S.course = null; S.cpCourse = null; S.cpTarget = null; render(); }
+      else if (ds.cpc) { S.cpCourse = ds.cpc; S.cpTarget = null; render(); }
+      else if (ds.course) { S.course = ds.course; S.filter = ''; S.page = 0; el.querySelectorAll('tr[data-course]').forEach(function (r) { r.classList.toggle('rr-sel', r.dataset.course === ds.course); }); courseDetail(K[ds.course]); }
+      else if (ds.gf !== undefined) { S.gfilter = ds.gf; S.page = 0; el.querySelectorAll('[data-gf]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.gf === ds.gf); }); var ctx = el.querySelector('#rr-results')._ctx; results(ctx.c, ctx.rows); }
+      else if (ds.showcp) { S.showCp = !S.showCp; t.setAttribute('aria-pressed', S.showCp); var ctx2 = el.querySelector('#rr-results')._ctx; results(ctx2.c, ctx2.rows); }
+      else if (ds.pg) { S.page += +ds.pg; var ctx3 = el.querySelector('#rr-results')._ctx; results(ctx3.c, ctx3.rows); }
+      else if (ds.rid) {
+        if (view !== 'all' && view !== 'search') return;
+        S.tab = 'search'; S.runner = ds.rid; if (ds.name) S.q = ds.name; S.single = false;
+        if (el.querySelector('#rr-sres')) doSearch(); else render();
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }
+
+  function init() { document.querySelectorAll('.rr-app:not([data-rr-ready])').forEach(function (el) { el.setAttribute('data-rr-ready', '1'); App(el); }); }
+  window.__rrInit = init;
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
