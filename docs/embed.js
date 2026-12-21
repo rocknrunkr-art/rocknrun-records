@@ -340,7 +340,7 @@
           rows.map(function (r, i) { return '<tr><td>' + esc(r.n) + '</td><td class="n">' + fmt(r.e) + '</td><td class="n rr-cp-clock">' + clockAt(c.startClock, r.e) + '</td><td class="n rr-muted">' + fmt(c.stats.cpMedian[i]) + '</td></tr>'; }).join('') +
           '<tr><td><b>피니시</b></td><td class="n">' + fmt(T) + '</td><td class="n rr-cp-clock">' + clockAt(c.startClock, T) + '</td><td class="n rr-muted">' + fmt(c.stats.median) + '</td></tr></tbody></table></div>';
         h += '<p class="rr-note">출발 시각(' + esc(c.startClock || '-') + ')과 CP 위치는 ' + esc(courseTitle(c)) + ' 기준입니다. 올해 코스·출발 시각·컷오프는 대회 공지를 꼭 확인하세요.' + (c.cutoff ? ' 제한시간: ' + esc(c.cutoff) : '') + '</p>';
-        h += '<div class="rr-cpsave"><button class="rr-btn" data-cpimg="1" disabled>이미지로 저장 (인스타 스토리 9:16)</button><span class="rr-muted">휴대폰 사진첩에 저장해 두고 대회 날 CP마다 확인하세요.</span></div>';
+        h += '<div class="rr-cpsave"><button class="rr-btn" data-cpimg="1" disabled>이미지로 저장</button><span class="rr-muted">휴대폰 사진첩에 저장해 두고 대회 날 CP마다 확인하세요.</span></div>';
         box.innerHTML = h;
         var pct = Math.max(1, Math.round(faster / fins.length * 100));
         box._cv = null;
@@ -419,10 +419,22 @@
       for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
       var file = typeof File === 'function' ? new File([u], name, { type: 'image/png' }) : null;
       var download = function () { var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
-      // 휴대폰: 공유 창(사진 저장·인스타 스토리) / 컴퓨터: 파일로 내려받기
-      if (file && navigator.canShare && navigator.canShare({ files: [file] }) && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
-        navigator.share({ files: [file] }).catch(function (e) { if (!e || e.name !== 'AbortError') download(); });
-      } else download();
+      if (!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent))) return download();
+      // 휴대폰: 이미지를 화면에 띄워 길게 눌러 저장 (인앱 브라우저에서도 됨) + 되는 기기는 공유 버튼
+      var canShare = file && navigator.canShare && navigator.canShare({ files: [file] });
+      var ov = document.createElement('div');
+      ov.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#111;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;box-sizing:border-box;font-family:inherit';
+      ov.innerHTML = '<img alt="CP 예상 도착 시간" style="max-width:100%;max-height:72vh;border-radius:8px;box-shadow:0 0 0 1px #333;-webkit-touch-callout:default;user-select:auto">' +
+        '<div style="color:#FBCB20;font-weight:700;font-size:16px;text-align:center">이미지를 길게 눌러 사진첩에 저장하세요</div>' +
+        '<div style="display:flex;gap:10px">' + (canShare ? '<button type="button" data-ov="share" style="border:0;border-radius:10px;background:#FBCB20;color:#000;font-weight:700;font-size:15px;padding:11px 20px">공유하기</button>' : '') +
+        '<button type="button" data-ov="close" style="border:1px solid #777;border-radius:10px;background:transparent;color:#fff;font-weight:700;font-size:15px;padding:11px 20px">닫기</button></div>';
+      ov.querySelector('img').src = url;
+      ov.addEventListener('click', function (e) {
+        var k = e.target.getAttribute('data-ov');
+        if (k === 'share') navigator.share({ files: [file] }).catch(function () {});
+        else if (k === 'close' || e.target === ov) ov.remove();
+      });
+      document.body.appendChild(ov);
     }
 
     // ---------- 이벤트 ----------
