@@ -352,6 +352,8 @@
     }
 
     // CP 예상 시간 → 1080×1920 스토리 이미지 (락앤런 BI: 블랙·챌린지 옐로우·화이트)
+    // 이미지에 쓰는 대회명 (없으면 시리즈 이름)
+    var EVENT_TITLE = { JTR: '장수트레일레이스 with 노스페이스' };
     var logoP = null;
     function loadLogo() {
       if (!logoP) logoP = new Promise(function (ok) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { ok(im); }; im.onerror = function () { ok(null); }; im.src = BASE + 'img/rocknrun-logo.png'; });
@@ -377,18 +379,20 @@
         if (g.letterSpacing !== undefined) g.letterSpacing = '0px';
         g.textAlign = 'left';
         // 제목
-        font(800, 72); g.fillStyle = '#fff'; g.fillText('CP 예상 도착 시간', P, 330);
-        font(400, 34); g.fillStyle = '#bdbdbd'; g.fillText(fit(courseTitle(c) + ' 기록 기준', W - P * 2), P, 390);
+        var sr = D.series.filter(function (s) { return s.code === S.series; })[0];
+        font(800, 38); g.fillStyle = YEL; g.fillText(fit(EVENT_TITLE[S.series] || (sr ? sr.name : ''), W - P * 2), P, 270);
+        font(800, 72); g.fillStyle = '#fff'; g.fillText('CP 예상 도착 시간', P, 350);
+        font(400, 34); g.fillStyle = '#bdbdbd'; g.fillText(fit(courseTitle(c) + ' 기록 기준', W - P * 2), P, 406);
         // 목표 기록
-        g.fillStyle = YEL; g.fillRect(P, 440, W - P * 2, 200);
-        font(700, 32); g.fillStyle = '#000'; g.fillText('목표 완주', P + 44, 498);
-        font(800, 112); g.fillText(fmt(T), P + 40, 604);
-        g.textAlign = 'right'; font(700, 32); g.fillText('이 기록이면', W - P - 44, 498);
-        font(800, 64); g.fillText('상위 ' + pct + '%', W - P - 44, 596); g.textAlign = 'left';
+        g.fillStyle = YEL; g.fillRect(P, 456, W - P * 2, 200);
+        font(700, 32); g.fillStyle = '#000'; g.fillText('목표 완주', P + 44, 514);
+        font(800, 112); g.fillText(fmt(T), P + 40, 620);
+        g.textAlign = 'right'; font(700, 32); g.fillText('이 기록이면', W - P - 44, 514);
+        font(800, 64); g.fillText('상위 ' + pct + '%', W - P - 44, 612); g.textAlign = 'left';
         // 표
         var list = rows.map(function (x) { return { n: x.n, e: fmt(x.e), t: plain(clockAt(c.startClock, x.e)) }; });
         list.push({ n: '피니시', e: fmt(T), t: plain(clockAt(c.startClock, T)), fin: true });
-        var top = 700, bottom = 1590, rh = Math.min(104, Math.floor((bottom - top - 60) / list.length)), fs = Math.max(26, Math.min(40, Math.round(rh * 0.4)));
+        var top = 716, bottom = 1590, rh = Math.min(104, Math.floor((bottom - top - 60) / list.length)), fs = Math.max(26, Math.min(40, Math.round(rh * 0.4)));
         var cE = W - P - 300, cT = W - P;
         font(400, 26); g.fillStyle = '#8f8f8f';
         g.fillText('지점', P, top + 30); g.textAlign = 'right'; g.fillText('출발 후', cE, top + 30); g.fillText('예상 통과 시각', cT, top + 30); g.textAlign = 'left';
@@ -406,7 +410,6 @@
         font(400, 24); g.fillStyle = '#8f8f8f';
         g.fillText('출발 ' + (c.startClock || '-') + ' 기준 · 지난 대회 완주자 기록으로 계산한 참고용 예상치입니다.', P, 1640);
         g.fillText('올해 코스·출발 시각·컷오프는 대회 공지를 꼭 확인하세요.', P, 1676);
-        var sr = D.series.filter(function (s) { return s.code === S.series; })[0];
         font(700, 30); g.fillStyle = '#fff'; g.fillText(sr ? '#' + sr.name.replace(/\s+/g, '') : '', P, 1756);
         g.textAlign = 'right'; g.fillStyle = YEL; g.fillText('rocknrun.kr/records', W - P, 1756); g.textAlign = 'left';
         return cv;
