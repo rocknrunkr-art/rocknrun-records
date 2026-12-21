@@ -340,8 +340,89 @@
           rows.map(function (r, i) { return '<tr><td>' + esc(r.n) + '</td><td class="n">' + fmt(r.e) + '</td><td class="n rr-cp-clock">' + clockAt(c.startClock, r.e) + '</td><td class="n rr-muted">' + fmt(c.stats.cpMedian[i]) + '</td></tr>'; }).join('') +
           '<tr><td><b>피니시</b></td><td class="n">' + fmt(T) + '</td><td class="n rr-cp-clock">' + clockAt(c.startClock, T) + '</td><td class="n rr-muted">' + fmt(c.stats.median) + '</td></tr></tbody></table></div>';
         h += '<p class="rr-note">출발 시각(' + esc(c.startClock || '-') + ')과 CP 위치는 ' + esc(courseTitle(c)) + ' 기준입니다. 올해 코스·출발 시각·컷오프는 대회 공지를 꼭 확인하세요.' + (c.cutoff ? ' 제한시간: ' + esc(c.cutoff) : '') + '</p>';
+        h += '<div class="rr-cpsave"><button class="rr-btn" data-cpimg="1" disabled>이미지로 저장 (인스타 스토리 9:16)</button><span class="rr-muted">휴대폰 사진첩에 저장해 두고 대회 날 CP마다 확인하세요.</span></div>';
         box.innerHTML = h;
+        var pct = Math.max(1, Math.round(faster / fins.length * 100));
+        box._cv = null;
+        cpImage(c, T, rows, pct).then(function (cv) {
+          if (S.cpTarget !== T || S.cpCourse !== c.id) return;
+          box._cv = cv; var b = box.querySelector('[data-cpimg]'); if (b) b.disabled = false;
+        });
       });
+    }
+
+    // CP 예상 시간 → 1080×1920 스토리 이미지 (락앤런 BI: 블랙·챌린지 옐로우·화이트)
+    var logoP = null;
+    function loadLogo() {
+      if (!logoP) logoP = new Promise(function (ok) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { ok(im); }; im.onerror = function () { ok(null); }; im.src = BASE + 'img/rocknrun-logo.png'; });
+      return logoP;
+    }
+    function cpImage(c, T, rows, pct) {
+      var ff = getComputedStyle(el).fontFamily || 'sans-serif';
+      var fl = document.fonts && document.fonts.load ? Promise.all(['400', '700', '800'].map(function (w) { return document.fonts.load(w + ' 40px ' + ff).catch(function () {}); })) : Promise.resolve();
+      return Promise.all([loadLogo(), fl]).then(function (r) {
+        var logo = r[0], W = 1080, H = 1920, P = 84, YEL = '#FBCB20';
+        var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+        var g = cv.getContext('2d');
+        var font = function (w, s) { g.font = w + ' ' + s + 'px ' + ff; };
+        var fit = function (t, max) { if (g.measureText(t).width <= max) return t; while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
+        var plain = function (s) { return String(s).replace(/<[^>]+>/g, ''); };
+        g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+        g.textBaseline = 'alphabetic';
+        // 머리: 로고 + RECORDS
+        if (logo) g.drawImage(logo, P, 150, 44 * logo.width / logo.height, 44);
+        font(800, 30); g.fillStyle = YEL; g.textAlign = 'right';
+        if (g.letterSpacing !== undefined) g.letterSpacing = '6px';
+        g.fillText('RECORDS', W - P, 186);
+        if (g.letterSpacing !== undefined) g.letterSpacing = '0px';
+        g.textAlign = 'left';
+        // 제목
+        font(800, 72); g.fillStyle = '#fff'; g.fillText('CP 예상 도착 시간', P, 330);
+        font(400, 34); g.fillStyle = '#bdbdbd'; g.fillText(fit(courseTitle(c) + ' 기록 기준', W - P * 2), P, 390);
+        // 목표 기록
+        g.fillStyle = YEL; g.fillRect(P, 440, W - P * 2, 200);
+        font(700, 32); g.fillStyle = '#000'; g.fillText('목표 완주', P + 44, 498);
+        font(800, 112); g.fillText(fmt(T), P + 40, 604);
+        g.textAlign = 'right'; font(700, 32); g.fillText('이 기록이면', W - P - 44, 498);
+        font(800, 64); g.fillText('상위 ' + pct + '%', W - P - 44, 596); g.textAlign = 'left';
+        // 표
+        var list = rows.map(function (x) { return { n: x.n, e: fmt(x.e), t: plain(clockAt(c.startClock, x.e)) }; });
+        list.push({ n: '피니시', e: fmt(T), t: plain(clockAt(c.startClock, T)), fin: true });
+        var top = 700, bottom = 1590, rh = Math.min(104, Math.floor((bottom - top - 60) / list.length)), fs = Math.max(26, Math.min(40, Math.round(rh * 0.4)));
+        var cE = W - P - 300, cT = W - P;
+        font(400, 26); g.fillStyle = '#8f8f8f';
+        g.fillText('지점', P, top + 30); g.textAlign = 'right'; g.fillText('출발 후', cE, top + 30); g.fillText('예상 통과 시각', cT, top + 30); g.textAlign = 'left';
+        var y = top + 60;
+        g.fillStyle = '#333'; g.fillRect(P, y, W - P * 2, 2);
+        list.forEach(function (x) {
+          var by = y + rh / 2 + fs * 0.36;
+          font(x.fin ? 800 : 400, fs); g.fillStyle = x.fin ? YEL : '#fff';
+          g.fillText(fit(x.n, cE - P - 200), P, by);
+          g.textAlign = 'right'; font(400, fs); g.fillStyle = '#bdbdbd'; g.fillText(x.e, cE, by);
+          font(800, fs + 4); g.fillStyle = x.fin ? YEL : '#fff'; g.fillText(x.t, cT, by); g.textAlign = 'left';
+          y += rh; g.fillStyle = '#262626'; g.fillRect(P, y - 1, W - P * 2, 2);
+        });
+        // 바닥
+        font(400, 24); g.fillStyle = '#8f8f8f';
+        g.fillText('출발 ' + (c.startClock || '-') + ' 기준 · 지난 대회 완주자 기록으로 계산한 참고용 예상치입니다.', P, 1640);
+        g.fillText('올해 코스·출발 시각·컷오프는 대회 공지를 꼭 확인하세요.', P, 1676);
+        var sr = D.series.filter(function (s) { return s.code === S.series; })[0];
+        font(700, 30); g.fillStyle = '#fff'; g.fillText(sr ? '#' + sr.name.replace(/\s+/g, '') : '', P, 1756);
+        g.textAlign = 'right'; g.fillStyle = YEL; g.fillText('rocknrun.kr/records', W - P, 1756); g.textAlign = 'left';
+        return cv;
+      });
+    }
+    function saveCp(btn) {
+      var box = el.querySelector('#rr-cpres'), cv = box && box._cv; if (!cv) return;
+      var c = K[S.cpCourse], name = 'CP예상_' + (c ? c.label : '') + '_' + fmt(S.cpTarget).replace(/:/g, '') + '.png';
+      var url = cv.toDataURL('image/png'), bin = atob(url.split(',')[1]), u = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      var file = typeof File === 'function' ? new File([u], name, { type: 'image/png' }) : null;
+      var download = function () { var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+      // 휴대폰: 공유 창(사진 저장·인스타 스토리) / 컴퓨터: 파일로 내려받기
+      if (file && navigator.canShare && navigator.canShare({ files: [file] }) && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+        navigator.share({ files: [file] }).catch(function (e) { if (!e || e.name !== 'AbortError') download(); });
+      } else download();
     }
 
     // ---------- 이벤트 ----------
@@ -352,6 +433,7 @@
       else if (ds.series) { S.series = ds.series; S.family = null; S.course = null; S.cpCourse = null; S.cpTarget = null; render(); }
       else if (ds.family) { S.family = ds.family; S.course = null; S.cpCourse = null; S.cpTarget = null; render(); }
       else if (ds.cpc) { S.cpCourse = ds.cpc; S.cpTarget = null; render(); }
+      else if (ds.cpimg) saveCp(t);
       else if (ds.course) { S.course = ds.course; S.filter = ''; S.page = 0; el.querySelectorAll('tr[data-course]').forEach(function (r) { r.classList.toggle('rr-sel', r.dataset.course === ds.course); }); courseDetail(K[ds.course]); }
       else if (ds.gf !== undefined) { S.gfilter = ds.gf; S.page = 0; el.querySelectorAll('[data-gf]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.gf === ds.gf); }); var ctx = el.querySelector('#rr-results')._ctx; results(ctx.c, ctx.rows); }
       else if (ds.showcp) { S.showCp = !S.showCp; t.setAttribute('aria-pressed', S.showCp); var ctx2 = el.querySelector('#rr-results')._ctx; results(ctx2.c, ctx2.rows); }
