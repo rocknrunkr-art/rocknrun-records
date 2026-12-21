@@ -89,13 +89,21 @@
     function famsOf(series, pred) { return D.families.filter(function (f) { return f.series === series && (!pred || pred(f)); }).sort(function (a, b) { var oa = FAMILY_ORDER[a.key], ob = FAMILY_ORDER[b.key]; if (oa && ob) return oa - ob; return famDist(b.key) - famDist(a.key); }); }
     function seriesChips() {
       var list = D.series.slice().sort(function (a, b) { return (a.code === 'JTR' ? -1 : 0) - (b.code === 'JTR' ? -1 : 0) || b.contests.length - a.contests.length; });
-      return '<div class="rr-row-label">대회</div><div class="rr-chips">' + list.map(function (s) { return '<button class="rr-chip" data-series="' + s.code + '" aria-pressed="' + (s.code === S.series) + '">' + esc(s.name) + '<small>' + s.contests.length + '회</small></button>'; }).join('') + '</div>';
+      return '<div class="rr-row-label">대회</div><div class="rr-chips">' + list.map(function (s) { return '<button class="rr-chip" data-series="' + s.code + '" aria-pressed="' + (s.code === S.series) + '">' + esc(s.name) + '<small>' + editions(s).official + '회</small></button>'; }).join('') + '</div>';
+    }
+    // 회차 번호가 있는 대회 = 공식 회차, 없는 대회 = 특별 대회 (회차가 하나도 없는 시리즈는 전부 공식으로 셈)
+    function editions(sr) {
+      var off = sr.contests.filter(function (id) { return C[id] && C[id].edition; }).length;
+      if (!off) return { official: sr.contests.length, special: 0 };
+      return { official: off, special: sr.contests.length - off };
     }
     function seriesSummary() {
       var sr = D.series.filter(function (s) { return s.code === S.series; })[0];
       if (!sr || !sr.starters) return '';
       var yrs = sr.years[0] === sr.years[1] ? sr.years[0] : sr.years[0] + '~' + sr.years[1];
-      return '<div class="rr-sum"><b>' + esc(sr.name) + '</b><span>' + yrs + ' · ' + sr.contests.length + '회 개최</span>' +
+      var ed = editions(sr);
+      var held = ed.special ? '공식 ' + ed.official + '회 + 특별 대회 ' + ed.special + '회' : ed.official + '회 개최';
+      return '<div class="rr-sum"><b>' + esc(sr.name) + '</b><span>' + yrs + ' · ' + held + '</span>' +
         '<span>누적 출발 <strong>' + num(sr.starters) + '명</strong></span>' +
         '<span>완주 <strong>' + num(sr.finishers) + '명</strong> (' + pct(sr.finishers / sr.starters * 100) + ')</span>' +
         '<span><strong>' + num(sr.people) + '명</strong>이 달렸습니다</span></div>';
@@ -105,6 +113,10 @@
       return '<div class="rr-row-label">코스</div><div class="rr-chips">' + fams.map(function (f) { return '<button class="rr-chip" data-family="' + f.key + '" aria-pressed="' + (f.key === S.family) + '">' + esc(famLabel(f.key)) + '</button>'; }).join('') + '</div>';
     }
     function courseTitle(c) { var ct = C[c.contestId]; return (ct.edition ? '제' + ct.edition + '회 ' : '') + year(c.date) + ' · ' + c.label; }
+    function brand() {
+      if (view !== 'all') return '';
+      return '<div class="rr-brand"><img src="' + BASE + 'img/rocknrun-logo.png" alt="ROCK N RUN"><span class="rr-brand-t">RECORDS</span><span class="rr-brand-s">락앤런 대회 기록실</span></div>';
+    }
     function tabs() {
       if (view !== 'all') return '';
       var T = [['stats', '대회·코스 통계'], ['hof', '명예의 전당'], ['search', '내 기록 찾기'], ['cp', 'CP 예상 도착']];
@@ -113,7 +125,8 @@
 
     function render() {
       var body = S.tab === 'stats' ? vStats() : S.tab === 'hof' ? vHof() : S.tab === 'search' ? vSearch() : vCp();
-      el.innerHTML = tabs() + '<div class="rr-body">' + body + '</div><div class="rr-note">기록 기준일 ' + esc(D.built.slice(0, 10)) + ' · 락앤런</div>' +
+      el.classList.toggle('rr-jtr', S.series === 'JTR');
+      el.innerHTML = brand() + tabs() + '<div class="rr-body">' + body + '</div><div class="rr-note">기록 기준일 ' + esc(D.built.slice(0, 10)) + ' · 락앤런</div>' +
         '<div class="rr-privacy">기록실에는 대회 참가자의 이름·성별·연령대·기록이 공개됩니다. 본인 기록의 공개를 원하지 않으시면 대회명·배번·이름을 적어 락앤런으로 요청해 주세요. 확인 후 이름을 가리거나 기록을 내려 드립니다.' + (D.contact ? ' (문의: ' + esc(D.contact) + ')' : '') + '</div>';
       wireTips(el);
       after.forEach(function (f) { f(); }); after = [];
