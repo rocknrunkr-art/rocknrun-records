@@ -127,7 +127,8 @@
       var body = S.tab === 'stats' ? vStats() : S.tab === 'hof' ? vHof() : S.tab === 'search' ? vSearch() : vCp();
       el.classList.toggle('rr-jtr', S.series === 'JTR');
       el.innerHTML = brand() + tabs() + '<div class="rr-body">' + body + '</div><div class="rr-note">기록 기준일 ' + esc(D.built.slice(0, 10)) + ' · 락앤런</div>' +
-        '<div class="rr-privacy">기록실에는 대회 참가자의 이름·성별·연령대·기록이 공개됩니다. 본인 기록의 공개를 원하지 않으시면 대회명·배번·이름을 적어 락앤런으로 요청해 주세요. 확인 후 이름을 가리거나 기록을 내려 드립니다.' + (D.contact ? ' (문의: ' + esc(D.contact) + ')' : '') + '</div>';
+        '<div class="rr-privacy">기록실에는 대회 참가자의 이름·성별·연령대·기록이 공개됩니다. 본인 기록의 공개를 원하지 않으시면 대회명·배번·이름을 적어 락앤런으로 요청해 주세요. 확인 후 이름을 가리거나 기록을 내려 드립니다.' + (D.contact ? ' (문의: ' + esc(D.contact) + ')' : '') + '</div>' +
+        '<div class="rr-copy">© ' + new Date().getFullYear() + ' 락앤런 ROCKNRUN. 기록실의 데이터와 통계는 락앤런이 수집·정리한 것으로, 무단 수집·복제·재배포를 금합니다.</div>';
       wireTips(el);
       after.forEach(function (f) { f(); }); after = [];
     }
