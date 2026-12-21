@@ -293,6 +293,7 @@
         (badges.length ? '<div class="rr-chips" style="margin-top:8px">' + badges.map(function (b) { return '<span class="rr-badge fin" style="font-size:12px;padding:4px 10px">' + esc(b) + '</span>'; }).join('') + '</div>' : '') +
         '<div class="rr-tiles"><div class="rr-tile"><span>출전</span><b>' + recs.length + '회</b></div><div class="rr-tile"><span>완주</span><b>' + recs.filter(function (r) { return r[1] === 'FIN'; }).length + '회</b></div><div class="rr-tile"><span>출전한 대회</span><b>' + Object.keys(series).length + '개</b><em>시리즈 기준</em></div></div>';
       var pbk = Object.keys(pb).sort(function (a, b) { return famDist(b) - famDist(a); });
+      h += '<div class="rr-cpsave"><button class="rr-btn" data-recimg="1" disabled>이미지로 저장</button><span class="rr-muted">내 기록을 이미지로 저장해 스토리에 공유해 보세요.</span></div>';
       if (pbk.length) h += '<h3>코스별 최고 기록</h3><div class="rr-scroll"><table><thead><tr><th>코스</th><th class="n">최고 기록</th><th>대회</th><th class="n">순위</th></tr></thead><tbody>' +
         pbk.map(function (k) { var r = pb[k], c = K[r[0]]; return '<tr><td>' + esc(C[c.contestId].seriesName) + ' ' + esc(famLabel(k)) + '</td><td class="n"><b>' + fmt(r[2]) + '</b></td><td>' + esc(courseTitle(c)) + '</td><td class="n">' + (r[3] ? r[3] + '위 / ' + num(c.stats.finishers) : '-') + '</td></tr>'; }).join('') + '</tbody></table></div>';
       h += '<h3>전체 기록</h3><div class="rr-scroll"><table><thead><tr><th>날짜</th><th>대회</th><th>코스</th><th class="n">기록</th><th class="n">전체 순위</th><th class="n">성별 순위</th></tr></thead><tbody>' +
@@ -301,7 +302,17 @@
       h += '<p class="rr-note">기록이 다르거나 빠졌다면 락앤런으로 알려 주세요.</p>';
       box.innerHTML = h;
       var back = box.querySelector('#rr-back'); if (back) back.addEventListener('click', function () { S.runner = null; doSearch(); });
+      box._rv = null;
+      var first = recs[recs.length - 1];
+      recImage({ name: p[1], gender: gName(p[2]), since: first ? year(K[first[0]].date) : '', starts: recs.length, fins: recs.filter(function (r) { return r[1] === 'FIN'; }).length, series: Object.keys(series), badges: badges,
+        pbs: pbk.map(function (k) { var r = pb[k], c = K[r[0]]; return { n: shortCourse(c, k), y: year(c.date), t: fmt(r[2]) }; }),
+        recent: recs.slice(0, 4).map(function (r) { var c = K[r[0]]; return { n: year(c.date) + ' ' + shortCourse(c, c.family), t: r[1] === 'FIN' ? fmt(r[2]) : r[1] }; }) }).then(function (cv) {
+        if (!box.isConnected) return;
+        box._rv = cv; box._rname = 'MY_RECORDS_' + p[1] + '.png';
+        var b = box.querySelector('[data-recimg]'); if (b) b.disabled = false;
+      });
     }
+    function shortCourse(c, k) { var l = famLabel(k); return /^JTR/.test(l) ? l : C[c.contestId].seriesName.replace(/트레일레이스|레이스/, '') + ' ' + l; }
 
     // ---------- 4. CP 예상 도착 ----------
     function vCp() {
@@ -359,6 +370,77 @@
     function loadLogo() {
       if (!logoP) logoP = new Promise(function (ok) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { ok(im); }; im.onerror = function () { ok(null); }; im.src = BASE + 'img/rocknrun-logo.png'; });
       return logoP;
+    }
+    // 내 기록 → 1080×1920 스토리 이미지 (MY RECORDS)
+    function recImage(d) {
+      var ff = getComputedStyle(el).fontFamily || 'sans-serif';
+      var fl = document.fonts && document.fonts.load ? Promise.all(['400', '700', '800'].map(function (w) { return document.fonts.load(w + ' 40px ' + ff).catch(function () {}); })) : Promise.resolve();
+      return Promise.all([loadLogo(), fl]).then(function (r) {
+        var logo = r[0], W = 1080, H = 1920, P = 84, YEL = '#FBCB20';
+        var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+        var g = cv.getContext('2d');
+        var font = function (w, s) { g.font = w + ' ' + s + 'px ' + ff; };
+        var fit = function (t, max) { if (g.measureText(t).width <= max) return t; while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
+        g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+        if (logo) g.drawImage(logo, P, 150, 44 * logo.width / logo.height, 44);
+        font(800, 30); g.fillStyle = YEL; g.textAlign = 'right';
+        if (g.letterSpacing !== undefined) g.letterSpacing = '6px';
+        g.fillText('RECORDS', W - P, 186);
+        if (g.letterSpacing !== undefined) g.letterSpacing = '0px';
+        g.textAlign = 'left';
+        font(800, 38); g.fillStyle = YEL; g.fillText('MY RECORDS', P, 270);
+        font(800, 84); g.fillStyle = '#fff'; g.fillText(fit(d.name, W - P * 2), P, 356);
+        font(400, 32); g.fillStyle = '#bdbdbd'; g.fillText((d.since ? 'since ' + d.since + ' · ' : '') + d.gender, P, 410);
+        // 숫자 박스
+        g.fillStyle = YEL; g.fillRect(P, 456, W - P * 2, 200);
+        var colW = (W - P * 2) / 3;
+        [['출전', d.starts, '회'], ['완주', d.fins, '회'], ['대회', d.series.length, '개']].forEach(function (x, i) {
+          var x0 = P + 44 + colW * i;
+          font(700, 30); g.fillStyle = '#000'; g.fillText(x[0], x0, 514);
+          font(800, 100); g.fillText(String(x[1]), x0, 622);
+          var w = g.measureText(String(x[1])).width; font(800, 40); g.fillText(x[2], x0 + w + 6, 622);
+        });
+        var y = 712;
+        // 배지 (최대 2줄)
+        if (d.badges.length) {
+          font(700, 28); var bx = P, line = 0, bh = 58;
+          for (var i = 0; i < d.badges.length; i++) {
+            var t = d.badges[i], bw = g.measureText(t).width + 44;
+            if (bx + bw > W - P) { line++; bx = P; if (line > 1) break; }
+            var by = y + line * (bh + 14);
+            g.strokeStyle = YEL; g.lineWidth = 2;
+            if (g.roundRect) { g.beginPath(); g.roundRect(bx, by, bw, bh, 29); g.stroke(); } else g.strokeRect(bx, by, bw, bh);
+            g.fillStyle = YEL; g.fillText(t, bx + 22, by + 39);
+            bx += bw + 12;
+          }
+          y += (Math.min(line, 1) + 1) * (bh + 14) + 30;
+        }
+        var LIMIT = 1590;
+        var section = function (title, rows, bold) {
+          if (!rows.length || y + 60 + 84 > LIMIT) return;
+          font(400, 26); g.fillStyle = '#8f8f8f'; g.fillText(title, P, y + 30);
+          y += 48; g.fillStyle = '#333'; g.fillRect(P, y, W - P * 2, 2);
+          rows.forEach(function (x) {
+            if (y + 84 > LIMIT) return;
+            var by = y + 54;
+            font(400, 34); g.fillStyle = '#fff'; g.fillText(fit(x.n, W - P * 2 - 330), P, by);
+            g.textAlign = 'right';
+            if (x.y) { font(400, 30); g.fillStyle = '#8f8f8f'; g.fillText(x.y, W - P - 220, by); }
+            font(800, 38); g.fillStyle = bold ? '#fff' : '#d9d9d9'; g.fillText(x.t, W - P, by);
+            g.textAlign = 'left';
+            y += 84; g.fillStyle = '#262626'; g.fillRect(P, y - 1, W - P * 2, 2);
+          });
+          y += 40;
+        };
+        section('코스별 최고 기록', d.pbs.slice(0, 6), true);
+        section('최근 출전', d.recent, false);
+        font(400, 24); g.fillStyle = '#8f8f8f';
+        g.fillText('락앤런 대회 공식 기록 기준 (' + D.built.slice(0, 10) + ')', P, 1676);
+        var sr = D.series.filter(function (s) { return d.series.indexOf(s.code) >= 0; })[0];
+        font(700, 30); g.fillStyle = '#fff'; g.fillText('#락앤런' + (sr ? ' #' + sr.name.replace(/\s+/g, '') : ''), P, 1756);
+        g.textAlign = 'right'; g.fillStyle = YEL; g.fillText('rocknrun.kr/records', W - P, 1756); g.textAlign = 'left';
+        return cv;
+      });
     }
     function cpImage(c, T, rows, pct) {
       var ff = getComputedStyle(el).fontFamily || 'sans-serif';
@@ -419,6 +501,9 @@
     function saveCp(btn) {
       var box = el.querySelector('#rr-cpres'), cv = box && box._cv; if (!cv) return;
       var c = K[S.cpCourse], name = 'CP예상_' + (c ? c.label : '') + '_' + fmt(S.cpTarget).replace(/:/g, '') + '.png';
+      saveImage(cv, name);
+    }
+    function saveImage(cv, name) {
       var url = cv.toDataURL('image/png'), bin = atob(url.split(',')[1]), u = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
       var file = typeof File === 'function' ? new File([u], name, { type: 'image/png' }) : null;
@@ -428,7 +513,7 @@
       var canShare = file && navigator.canShare && navigator.canShare({ files: [file] });
       var ov = document.createElement('div');
       ov.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#111;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;box-sizing:border-box;font-family:inherit';
-      ov.innerHTML = '<img alt="CP 예상 도착 시간" style="max-width:100%;max-height:72vh;border-radius:8px;box-shadow:0 0 0 1px #333;-webkit-touch-callout:default;user-select:auto">' +
+      ov.innerHTML = '<img alt="저장할 이미지" style="max-width:100%;max-height:72vh;border-radius:8px;box-shadow:0 0 0 1px #333;-webkit-touch-callout:default;user-select:auto">' +
         '<div style="color:#FBCB20;font-weight:700;font-size:16px;text-align:center">이미지를 길게 눌러 사진첩에 저장하세요</div>' +
         '<div style="display:flex;gap:10px">' + (canShare ? '<button type="button" data-ov="share" style="border:0;border-radius:10px;background:#FBCB20;color:#000;font-weight:700;font-size:15px;padding:11px 20px">공유하기</button>' : '') +
         '<button type="button" data-ov="close" style="border:1px solid #777;border-radius:10px;background:transparent;color:#fff;font-weight:700;font-size:15px;padding:11px 20px">닫기</button></div>';
@@ -450,6 +535,7 @@
       else if (ds.family) { S.family = ds.family; S.course = null; S.cpCourse = null; S.cpTarget = null; render(); }
       else if (ds.cpc) { S.cpCourse = ds.cpc; S.cpTarget = null; render(); }
       else if (ds.cpimg) saveCp(t);
+      else if (ds.recimg) { var rb = el.querySelector('#rr-sres'); if (rb && rb._rv) saveImage(rb._rv, rb._rname); }
       else if (ds.course) { S.course = ds.course; S.filter = ''; S.page = 0; el.querySelectorAll('tr[data-course]').forEach(function (r) { r.classList.toggle('rr-sel', r.dataset.course === ds.course); }); courseDetail(K[ds.course]); }
       else if (ds.gf !== undefined) { S.gfilter = ds.gf; S.page = 0; el.querySelectorAll('[data-gf]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.gf === ds.gf); }); var ctx = el.querySelector('#rr-results')._ctx; results(ctx.c, ctx.rows); }
       else if (ds.showcp) { S.showCp = !S.showCp; t.setAttribute('aria-pressed', S.showCp); var ctx2 = el.querySelector('#rr-results')._ctx; results(ctx2.c, ctx2.rows); }
