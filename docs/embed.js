@@ -381,7 +381,7 @@
         // 제목
         var sr = D.series.filter(function (s) { return s.code === S.series; })[0];
         font(800, 38); g.fillStyle = YEL; g.fillText(fit(EVENT_TITLE[S.series] || (sr ? sr.name : ''), W - P * 2), P, 270);
-        font(800, 72); g.fillStyle = '#fff'; g.fillText('CP 예상 도착 시간', P, 350);
+        font(800, 72); g.fillStyle = '#fff'; g.fillText('나의 레이스 플랜', P, 350);
         font(400, 34); g.fillStyle = '#bdbdbd'; g.fillText(fit(courseTitle(c) + ' 기록 기준', W - P * 2), P, 406);
         // 목표 기록
         g.fillStyle = YEL; g.fillRect(P, 456, W - P * 2, 200);
