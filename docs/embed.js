@@ -70,6 +70,9 @@
     return keys.map(function (k) { return '<div class="rr-hbar" title="' + esc(k + ' ' + obj[k] + '명') + '"><span>' + esc(k) + '</span><i style="width:' + (obj[k] / max * 100) + '%"></i><span>' + num(obj[k]) + '명 · ' + Math.round(obj[k] / tot * 100) + '%</span></div>'; }).join('');
   }
 
+  // 접수 안내 줄: 다음 대회로 바꿀 때 여기만 고치면 됨. until(한국 시간)이 지나면 저절로 사라짐
+  var ENTRY = { text: '2027 장수트레일레이스 Spring · 4.2–4.4', button: '참가접수 →', url: 'https://rocknrun.kr/JTR_registration', until: '2027-04-02T00:00:00+09:00' };
+
   // ---------- 앱 ----------
   function App(el) {
     var view = el.getAttribute('data-view') || 'all';
@@ -117,6 +120,10 @@
       if (view !== 'all') return '';
       return '<div class="rr-brand"><img src="' + BASE + 'img/rocknrun-logo.png" alt="ROCK N RUN"><span class="rr-brand-t">RECORDS</span><span class="rr-brand-s">락앤런 대회 기록실</span></div>';
     }
+    function entry() {
+      if (view !== 'all' || !ENTRY || Date.now() >= Date.parse(ENTRY.until)) return '';
+      return '<a class="rr-entry" href="' + ENTRY.url + '" target="_top">' + esc(ENTRY.text) + '<span>' + esc(ENTRY.button) + '</span></a>';
+    }
     function tabs() {
       if (view !== 'all') return '';
       var T = [['stats', '대회·코스 통계'], ['hof', '명예의 전당'], ['search', '내 기록 찾기'], ['cp', 'CP 예상 도착']];
@@ -126,7 +133,7 @@
     function render() {
       var body = S.tab === 'stats' ? vStats() : S.tab === 'hof' ? vHof() : S.tab === 'search' ? vSearch() : vCp();
       el.classList.toggle('rr-jtr', S.series === 'JTR');
-      el.innerHTML = brand() + tabs() + '<div class="rr-body">' + body + '</div><div class="rr-note">기록 기준일 ' + esc(D.built.slice(0, 10)) + ' · 락앤런</div>' +
+      el.innerHTML = brand() + entry() + tabs() + '<div class="rr-body">' + body + '</div><div class="rr-note">기록 기준일 ' + esc(D.built.slice(0, 10)) + ' · 락앤런</div>' +
         '<div class="rr-privacy">기록실에는 대회 참가자의 이름·성별·연령대·기록이 공개됩니다. 본인 기록의 공개를 원하지 않으시면 대회명·배번·이름을 적어 락앤런으로 요청해 주세요. 확인 후 이름을 가리거나 기록을 내려 드립니다.' + (D.contact ? ' (문의: ' + esc(D.contact) + ')' : '') + '</div>' +
         '<div class="rr-copy">© ' + new Date().getFullYear() + ' 락앤런 ROCKNRUN. 기록실의 데이터와 통계는 락앤런이 수집·정리한 것으로, 무단 수집·복제·재배포를 금합니다.</div>';
       wireTips(el);
