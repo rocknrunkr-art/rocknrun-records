@@ -59,15 +59,15 @@
   L.forEach(function(q,i){var y=880+i*H;g.fillStyle='#3a3a3a';g.fillRect(70,y,940,2);T(q[1],70,y+62,44,'#FBCB20',800);fit(q[0],172,y+60,36,'#fff',700,375);T(q[2]+'km',560,y+48,38,'#fff');T('구간 '+(i<o.cp.length?seg(o,i):finSeg(o))+'km',560,y+86,26,'#b5b5b0',500);T(q[4],1010,y+50,42,'#fff',800,'right');T('제한 '+dur(q[3]),1010,y+87,26,'#b5b5b0',500,'right')});
   T('코스와 컷오프는 바뀔 수 있습니다. 대회 전 공지를 확인하세요.',70,1790,28,'#b5b5b0',500);T('rocknrun.kr/JTR',70,1840,30,'#FBCB20');return c}
  window.__rhSheet=sheet;
- // 저장은 기록실(embed.js)과 같은 방식. 휴대폰은 바로 공유·다운로드하면 인앱 브라우저에서 막히므로 이미지를 띄워 길게 눌러 저장한다.
- function save(o){var url=sheet(o).toDataURL('image/png'),n='JTR2027_'+o.id+'_코스표.png',ua=navigator.userAgent;
+ // 저장은 기록실(embed.js)과 같은 방식. 휴대폰은 이미지를 띄워 길게 눌러 저장한다. 화면에서 만든 임시 이미지(data:)는 앱에 따라 "사진 받기"가 안 되므로 미리 만든 실제 PNG 주소(sheet-70.png)를 쓴다.
+ function save(o){var url=sheet(o).toDataURL('image/png'),png=BASE+'sheet-'+o.id+'.png'+Q,n='JTR2027_'+o.id+'_코스표.png',ua=navigator.userAgent;
   if(!/Android|iPhone|iPad|iPod|Mobile/i.test(ua)&&!(navigator.maxTouchPoints>1&&/Macintosh/.test(ua))){var a=document.createElement('a');a.href=url;a.download=n;document.body.appendChild(a);a.click();a.remove();return}
   var old=document.querySelector('.rh-ov');if(old)old.remove();
   var bin=atob(url.split(',')[1]),u=new Uint8Array(bin.length),file=null,can=false;for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
   try{file=new File([u],'JTR2027_'+o.id+'.png',{type:'image/png'});can=!!(navigator.canShare&&navigator.canShare({files:[file]}))}catch(e){}
   var v=document.createElement('div');v.className='rh rh-ov';v.setAttribute('data-on','1');v.setAttribute('role','dialog');v.setAttribute('aria-modal','true');v.setAttribute('aria-label',o.name+' 코스표 저장');
-  v.innerHTML='<img alt="'+esc(o.name)+' 코스표"><b>이미지를 길게 눌러 사진첩에 저장하세요</b><div>'+(can?'<button type="button" class="rh-b y" data-a="share">공유하기</button>':'')+'<button type="button" class="rh-b" data-a="close">닫기</button></div>';
-  v.querySelector('img').src=url;var from=document.activeElement;
+  v.innerHTML='<img alt="'+esc(o.name)+' 코스표"><b>이미지를 길게 눌러 사진첩에 저장하세요</b><small>저장이 안 되면 사진만 열거나 화면을 캡처하세요.</small><div><a class="rh-b" href="'+esc(png)+'" target="_blank" rel="noopener">사진만 열기</a>'+(can?'<button type="button" class="rh-b y" data-a="share">공유하기</button>':'')+'<button type="button" class="rh-b" data-a="close">닫기</button></div>';
+  var im=v.querySelector('img');im.onerror=function(){im.onerror=null;im.src=url};im.src=png;var from=document.activeElement;
   function close(){v.remove();document.removeEventListener('keydown',key);if(from&&from.focus)from.focus({preventScroll:true})}function key(e){if(e.key==='Escape')close()}
   v.onclick=function(e){var t=e.target.closest('[data-a]'),k=t&&t.getAttribute('data-a');if(k==='share'){navigator.share({files:[file]}).catch(function(){})}else if(k==='close'||e.target===v)close()};
   document.addEventListener('keydown',key);document.body.appendChild(v);v.querySelector('[data-a=close]').focus()}
