@@ -58,7 +58,18 @@
   L.forEach(function(q,i){var y=880+i*H;g.fillStyle='#3a3a3a';g.fillRect(70,y,940,2);T(q[1],70,y+62,44,'#FBCB20',800);fit(q[0],172,y+60,36,'#fff',700,375);T(q[2]+'km',560,y+48,38,'#fff');T('구간 '+(i<o.cp.length?seg(o,i):finSeg(o))+'km',560,y+86,26,'#b5b5b0',500);T(q[4],1010,y+60,42,'#fff',800,'right')});
   T('코스와 컷오프는 바뀔 수 있습니다. 대회 전 공지를 확인하세요.',70,1790,28,'#b5b5b0',500);T('rocknrun.kr/JTR',70,1840,30,'#FBCB20');return c}
  window.__rhSheet=sheet;
- function save(o){sheet(o).toBlob(function(b){var n='JTR2027_'+o.id+'_코스표.png',f=window.File&&new File([b],n,{type:'image/png'});if(f&&matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f]}).catch(function(){});return}var u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=n;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},6e4)},'image/png')}
+ // 저장은 기록실(embed.js)과 같은 방식. 휴대폰은 바로 공유·다운로드하면 인앱 브라우저에서 막히므로 이미지를 띄워 길게 눌러 저장한다.
+ function save(o){var url=sheet(o).toDataURL('image/png'),n='JTR2027_'+o.id+'_코스표.png',ua=navigator.userAgent;
+  if(!/Android|iPhone|iPad|iPod|Mobile/i.test(ua)&&!(navigator.maxTouchPoints>1&&/Macintosh/.test(ua))){var a=document.createElement('a');a.href=url;a.download=n;document.body.appendChild(a);a.click();a.remove();return}
+  var old=document.querySelector('.rh-ov');if(old)old.remove();
+  var bin=atob(url.split(',')[1]),u=new Uint8Array(bin.length),file=null,can=false;for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+  try{file=new File([u],'JTR2027_'+o.id+'.png',{type:'image/png'});can=!!(navigator.canShare&&navigator.canShare({files:[file]}))}catch(e){}
+  var v=document.createElement('div');v.className='rh rh-ov';v.setAttribute('data-on','1');v.setAttribute('role','dialog');v.setAttribute('aria-modal','true');v.setAttribute('aria-label',o.name+' 코스표 저장');
+  v.innerHTML='<img alt="'+esc(o.name)+' 코스표"><b>이미지를 길게 눌러 사진첩에 저장하세요</b><div>'+(can?'<button type="button" class="rh-b y" data-a="share">공유하기</button>':'')+'<button type="button" class="rh-b" data-a="close">닫기</button></div>';
+  v.querySelector('img').src=url;var from=document.activeElement;
+  function close(){v.remove();document.removeEventListener('keydown',key);if(from&&from.focus)from.focus({preventScroll:true})}function key(e){if(e.key==='Escape')close()}
+  v.onclick=function(e){var t=e.target.closest('[data-a]'),k=t&&t.getAttribute('data-a');if(k==='share'){navigator.share({files:[file]}).catch(function(){})}else if(k==='close'||e.target===v)close()};
+  document.addEventListener('keydown',key);document.body.appendChild(v);v.querySelector('[data-a=close]').focus()}
  function course(box,cs){var one=box.parentNode.getAttribute('data-course');if(one)cs=cs.filter(function(x){return x.id===one});if(!cs.length)return;var cur=cs[0];box.innerHTML='<h2>코스 고도표와 CP</h2><p class="lead">그래프를 누르거나 좌우로 움직이면 거리별 고도가 보입니다.</p><div class="rh-chips"></div><div class="c"></div><p class="rh-note">2026년 코스 파일과 현재 홈페이지의 공식 CP 표로 만들었습니다. 코스와 CP는 바뀔 수 있습니다. 컷오프 시각은 마지막 그룹 출발을 기준으로 합니다.</p><div class="rh-btns"><button type="button" class="rh-b y rh-save">코스표 이미지 저장</button><a class="rh-b" href="'+SITE+'/records">기록실에서 내 CP 도착 시간 예상하기</a></div>';
   var ch=box.querySelector('.rh-chips'),c=box.querySelector('.c');function draw(){if(!one)ch.innerHTML=cs.map(function(x){return'<button type="button" aria-pressed="'+(x===cur)+'">'+esc(x.name)+'</button>'}).join('');
    var w=Math.max(300,c.clientWidth||900),h=w<600?220:300,L=40,B=30,T=30,p=cur.prof,mn=Math.floor(Math.min.apply(null,p)/200)*200,mx=Math.ceil(Math.max.apply(null,p)/200)*200,X=function(k){return L+(w-L-10)*k/cur.km},Y=function(v){return T+(h-T-B)*(1-(v-mn)/(mx-mn))},n=p.length-1,s='';
