@@ -1,6 +1,6 @@
 /* 락앤런 대회 허브 (아임웹 코드 위젯용)
    <div class="rh" data-view="all"></div><script src=".../hub.js"></script>
-   data-view: all | next | races | weather | course
+   data-view: all | next | guide | races | weather | course (guide는 all에서 대회 7일 전부터 마지막 날까지만 보임)
    data-course: 70 | 38P | 20 (코스 페이지에서 한 종목만 보일 때) */
 (function(){
  var me=document.currentScript,BASE=me.src.replace(/[^/]*(\?.*)?$/,''),VER=(me.src.match(/\?v=([\w.-]+)/)||[])[1],Q=VER?'?v='+VER:'';
@@ -9,7 +9,7 @@
  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
  function url(u){return esc(/^https:\/\//.test(u)?u:SITE+u)}
  function get(u){return fetch(u).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})}
- var hub,crs;function H(){return hub||(hub=get(BASE+'hub.json'+Q))}function K(){return crs||(crs=get(BASE+'courses.json'+Q))}
+ var gd;function G(){return gd||(gd=Promise.all([H(),get(BASE+'guide.json'+Q)]).then(function(a){return{hub:a[0],g:a[1]}}))}var hub,crs;function H(){return hub||(hub=get(BASE+'hub.json'+Q))}function K(){return crs||(crs=get(BASE+'courses.json'+Q))}
  function now(el){var t=el.getAttribute('data-now');return t?new Date(t).getTime():Date.now()}
  function kst(t){return new Date(t+324e5).toISOString().slice(0,10)}
  function days(a,b){return Math.round((Date.parse(b)-Date.parse(a))/864e5)}
@@ -31,6 +31,25 @@
    li.innerHTML=rows.filter(function(r){return f==='all'||r.s===f}).sort(function(a,b){return a.date<b.date?1:-1}).map(function(r){return'<div class="rh-row"><time>'+(r.date.slice(0,4))+' '+esc(r.when)+'</time><div><h3>'+esc(r.name)+'</h3><small>'+esc(r.sub)+'</small></div><a class="rh-b" href="'+url(r.u)+'">'+esc(r.btn)+'</a></div>'}).join('')}
   ch.onclick=function(e){var b=e.target.closest('button');if(b){f=b.getAttribute('data-k');draw();var x=ch.querySelector('[data-k="'+f+'"]');x&&x.focus()}};draw();
   get(REC).then(function(j){var C={};j.courses.forEach(function(c){(C[c.contestId]=C[c.contestId]||[]).push(c)});j.contests.forEach(function(c){var s=0,n=0;(C[c.id]||[]).forEach(function(x){s+=x.stats.starters;n+=x.stats.finishers});rows.push({date:c.date,s:c.series,sn:c.seriesName,name:c.title,when:md(c.date),sub:(d.series[c.series]?d.series[c.series].region+' · ':'')+'출발 '+s.toLocaleString()+'명 · 완주 '+n.toLocaleString()+'명',btn:'기록 보기',u:'/records'})});draw()}).catch(function(){li.insertAdjacentHTML('afterend','<p class="rh-note">지난 대회 기록을 불러오지 못했습니다. <a href="'+SITE+'/records">기록실</a>에서 확인해 주세요.</p>')})}
+ // 대회 주간 안내: 종목을 고르면 그 종목의 일정, 준비물, 셔틀만 보인다. 고른 종목과 준비물 체크는 이 휴대폰에만 저장한다.
+ function ls(k,v){try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}}
+ function guide(box,d,t){var g=d.g,r=d.hub.races.filter(function(x){return x.id===g.race})[0],host=box.parentNode,all=(host.getAttribute('data-view')||'all')==='all';if(!r||(all&&(days(t,r.start)>g.from||t>r.end))){box.remove();return}
+  var K='rh-guide-'+g.race,cur=ls(K)||g.races[0].id,N=now(host);if(!g.races.some(function(x){return x.id===cur}))cur=g.races[0].id;
+  function hm(s){return s.slice(11)}function T(s){return Date.parse(s+':00+09:00')}
+  function bus(h,L,n){return L.length||n?'<h4>'+h+'</h4>'+(L.length?'<table class="rh-t rh-bus"><tbody>'+L.map(function(b){return'<tr><td><b>'+esc(b[0])+'</b><br>'+esc(b[1])+'</td><td>'+esc(b[2])+' 도착 예정'+(b[3]?'<br><small>'+esc(b[3])+'</small>':'')+'</td></tr>'}).join('')+'</tbody></table>':'')+(n?'<p class="rh-note">'+esc(n)+'</p>':''):''}
+  box.className='rh-guide';box.innerHTML='<h2>대회 주간 안내</h2><p class="lead">참가 종목을 누르면 필요한 내용만 보입니다.</p><div class="rh-chips" role="group" aria-label="참가 종목"></div><div class="c"></div>';var ch=box.querySelector('.rh-chips'),c=box.querySelector('.c');
+  function draw(){var x=g.races.filter(function(q){return q.id===cur})[0],ck=ls(K+'-'+cur)||{},day='',nx=x.plan.filter(function(p){return T(p[1])>=N})[0];
+   ch.innerHTML=g.races.map(function(q){return'<button type="button" data-id="'+esc(q.id)+'" aria-pressed="'+(q.id===cur)+'">'+esc(q.name)+'</button>'}).join('');
+   var li=function(s,rain){return'<li><label><input type="checkbox" value="'+esc(s)+'"'+(ck[s]?' checked':'')+'><span>'+esc(s)+(rain?' <em>우천 시 필수</em>':'')+'</span></label></li>'};
+   c.innerHTML='<div class="rh-g2"><div><h3>내 일정</h3><ol class="rh-plan">'+x.plan.map(function(p){var D=p[0].slice(0,10),h=D!==day?'<li class="d">'+md(D)+'</li>':'';day=D;return h+'<li class="'+(p===nx?'next':T(p[1])<N?'past':'')+'"><time>'+hm(p[0])+(p[1].slice(0,10)===D&&hm(p[1])!==hm(p[0])&&!/출발|시상/.test(p[2])?'~'+hm(p[1]):'')+'</time><div><b>'+esc(p[2])+'</b>'+(p===nx?' <span class="tag">'+(T(p[0])<=N?'지금':'다음')+'</span>':'')+'<br><small>'+esc(p[3])+'</small></div></li>'}).join('')+'</ol></div><div><h3>가져갈 것 <small class="cnt" aria-live="polite"></small></h3><ul class="rh-ck">'+x.must.map(function(s){return li(s)}).join('')+x.rain.map(function(s){return li(s,1)}).join('')+'</ul>'+(x.must.length?'':'<p class="rh-note">준비물은 정해지면 안내합니다.</p>')+(/^(70|38P|20)$/.test(x.id)?'<div class="rh-btns"><a class="rh-b" href="'+url('/JTR_equipment')+'">장비 상세 기준 보기</a></div>':'')+'</div></div>'
+    +'<h3 class="s">서울 셔틀버스</h3><div class="rh-g2"><div>'+bus('장수로 올 때',x.go,x.goNote)+'</div><div>'+bus('서울로 갈 때',x.back)+'</div></div><p class="rh-note">예약하신 분만 탈 수 있습니다. 탑승권은 출발 일주일 전 문자로 보내드립니다. <a href="'+url(g.shuttle)+'">셔틀버스 안내</a></p>'
+    +'<h3 class="s">미리 알아두세요</h3><div class="rh-tips">'+g.cards.filter(function(q){return!q.only||q.only.indexOf(cur)>=0}).map(function(q){return'<div><h4>'+esc(q.t)+'</h4><ul>'+q.l.map(function(s){return'<li>'+esc(s)+'</li>'}).join('')+'</ul></div>'}).join('')+'</div>'
+    +'<div class="rh-sos"><h3>위급할 때</h3><ol>'+g.sos.map(function(s){return'<li>'+s+'</li>'}).join('')+'</ol><a class="rh-b y" href="tel:119">119 전화하기</a></div>'
+    +(g.todo?'<div class="rh-todo"><h3>확인할 항목</h3><ul>'+g.todo.map(function(q){return'<li><b>'+esc(q[0])+'</b> '+esc(q[1])+'</li>'}).join('')+'</ul></div>':'')
+    +'<p class="rh-note">일정은 바뀔 수 있습니다. 출발 전에 <a href="'+url('/JTR_notice')+'">공지사항</a>을 확인하세요.</p>';count()}
+  function count(){var a=c.querySelectorAll('.rh-ck input'),n=c.querySelectorAll('.rh-ck input:checked').length;c.querySelector('.cnt').textContent=a.length?n+' / '+a.length:''}
+  ch.onclick=function(e){var b=e.target.closest('button');if(!b)return;cur=b.getAttribute('data-id');ls(K,cur);draw();ch.querySelector('[aria-pressed=true]').focus()};
+  c.onchange=function(e){if(!e.target.matches('.rh-ck input'))return;var o={};[].forEach.call(c.querySelectorAll('.rh-ck input:checked'),function(i){o[i.value]=1});ls(K+'-'+cur,o);count()};draw()}
  // 날씨: 1시간 저장. 1시간 자료가 있으면 1시간, 없으면 6시간 자료를 겹치지 않게 더한다.
  function wx(p){var k='rh-wx-'+p.lat+','+p.lon,c;try{c=JSON.parse(localStorage.getItem(k))}catch(e){}if(c&&c.t>Date.now()-36e5&&c.t<=Date.now())return Promise.resolve(c.d);
   return get('https://api.met.no/weatherapi/locationforecast/2.0/complete?lat='+p.lat+'&lon='+p.lon+'&altitude='+p.alt).then(function(j){var d=daily(j.properties.timeseries);try{localStorage.setItem(k,JSON.stringify({t:Date.now(),d:d}))}catch(e){}return d})}
@@ -83,6 +102,6 @@
   box.querySelector('.rh-save').onclick=function(){save(cur)};
   ch.onclick=function(e){var i=[].indexOf.call(ch.children,e.target);if(i>=0){cur=cs[i];draw();ch.children[i].focus()}};draw();var last=c.clientWidth;addEventListener('resize',function(){if(c.clientWidth!==last){last=c.clientWidth;draw()}})}
  function init(){[].forEach.call(document.querySelectorAll('.rh:not([data-on])'),function(el){el.setAttribute('data-on','1');var v=el.getAttribute('data-view')||'all',t=kst(now(el));function sec(n,p,f){if(v!=='all'&&v!==n)return;var b=document.createElement('section');el.appendChild(b);p().then(function(d){f(b,d,t)}).catch(function(){b.innerHTML='<p class="rh-note">정보를 불러오지 못했습니다. 잠시 후 다시 열어 주세요.</p>'})}
-  sec('next',H,next);sec('weather',H,weather);sec('course',K,course);sec('races',H,races)})}
+  sec('next',H,next);sec('guide',G,guide);sec('weather',H,weather);sec('course',K,course);sec('races',H,races)})}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
