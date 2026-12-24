@@ -85,6 +85,7 @@
       if (!d.series.some(function (s) { return s.code === S.series; })) S.series = d.series[0].code;
       var hash = decodeURIComponent((location.hash.match(/rr=([^&]+)/) || [])[1] || '');
       if (hash.indexOf('search:') === 0 && (view === 'all' || view === 'search')) { S.tab = 'search'; S.q = hash.slice(7); }
+      else if (hash.indexOf('series:') === 0 && d.series.some(function (s) { return s.code === hash.slice(7); })) S.series = hash.slice(7);
       render();
     }).catch(function () { el.innerHTML = '<div class="rr-empty">기록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</div>'; });
 
