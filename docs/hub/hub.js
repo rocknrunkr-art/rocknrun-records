@@ -102,6 +102,6 @@
   box.querySelector('.rh-save').onclick=function(){save(cur)};
   ch.onclick=function(e){var i=[].indexOf.call(ch.children,e.target);if(i>=0){cur=cs[i];draw();ch.children[i].focus()}};draw();var last=c.clientWidth;addEventListener('resize',function(){if(c.clientWidth!==last){last=c.clientWidth;draw()}})}
  function init(){[].forEach.call(document.querySelectorAll('.rh:not([data-on])'),function(el){el.setAttribute('data-on','1');var v=el.getAttribute('data-view')||'all',t=kst(now(el));function sec(n,p,f){if(v!=='all'&&v!==n)return;var b=document.createElement('section');el.appendChild(b);p().then(function(d){f(b,d,t)}).catch(function(){b.innerHTML='<p class="rh-note">정보를 불러오지 못했습니다. 잠시 후 다시 열어 주세요.</p>'})}
-  sec('next',H,next);sec('guide',G,guide);sec('weather',H,weather);sec('course',K,course);sec('races',H,races)})}
+  sec('next',H,next);sec('guide',G,guide);sec('course',K,course);sec('weather',H,weather);sec('races',H,races)})}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
