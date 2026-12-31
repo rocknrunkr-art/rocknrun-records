@@ -259,11 +259,49 @@
 
     // ---------- 3. 내 기록 찾기 ----------
     var R = null;
+    function finCount(recs) { return recs.filter(function (r) { return r[1] === 'FIN'; }).length; }
+    function byDate(recs) { return recs.slice().sort(function (a, b) { return K[a[0]].date.localeCompare(K[b[0]].date); }); }
+    function hasCp(c) { return !c.shortened && !c.noRank && c.cpNames.length > 0 && c.stats.finishers >= 20; }
+    function topPct(q) { return q && q.pct <= 50 ? '상위 ' + q.pct + '%' : ''; }
+    function posBar(p) { return '<i class="rr-pos" aria-hidden="true"><i style="left:' + p + '%"></i></i>'; }
+    // 누적 완주 거리: 종목 이름의 거리로 계산 (단축 운영·릴레이·순위 없는 코스 제외, 같은 코스 기록은 한 번만)
+    function courseKm(c) {
+      if (c.shortened || c.noRank || /RELAY/.test(c.family)) return 0;
+      var m = c.family.match(/-(?:DOG)?(\d+(?:\.\d+)?)(M(?![a-z]))?/); return m ? +m[1] * (m[2] ? 1.609 : 1) : 0;
+    }
+    function totalKm(recs) { var seen = {}, t = 0; recs.forEach(function (r) { if (r[1] === 'FIN' && !seen[r[0]]) { seen[r[0]] = 1; t += courseKm(K[r[0]]); } }); return t; }
+    var kmAll = null;
+    function kmPct(km) {
+      if (!kmAll) kmAll = R.map(function (x) { return totalKm(x[3]); }).filter(function (v) { return v > 0; });
+      return Math.ceil((1 + kmAll.filter(function (v) { return v > km; }).length) / kmAll.length * 100);
+    }
+    var KM_GOALS = [50, 100, 200, 300, 500, 1000, 2000, 3000];
+    // 같은 코스에서 첫 완주보다 가장 많이 줄인 기록
+    function bestGain(recs) {
+      var first = {}, best = null;
+      byDate(recs).forEach(function (r) {
+        var c = K[r[0]]; if (r[1] !== 'FIN' || r[2] == null || c.shortened || c.noRank) return;
+        if (!first[c.family]) { first[c.family] = r; return; }
+        var g = first[c.family][2] - r[2];
+        if (g >= 60 && (!best || g > best.g)) best = { g: g, a: first[c.family], b: r };
+      });
+      return best;
+    }
+    function distCard(recs) {
+      var km = totalKm(recs); if (!km) return '';
+      var shown = Math.floor(km), goal = KM_GOALS.filter(function (g) { return g > km; })[0], p = kmPct(km), full = km / 42.195, g = bestGain(recs);
+      var h = '<div class="rr-dist"><span>지금까지 완주한 거리</span><b>' + num(shown) + '<small>km</small></b>' +
+        '<p>' + (full >= 1 ? '마라톤 ' + (Math.floor(full * 10) / 10) + '번을 달린 거리' : '첫 마라톤 거리까지 ' + Math.ceil(42.195 - km) + 'km') + (p <= 50 ? ' · 락앤런 완주자 중 상위 ' + p + '%' : '') + '</p>';
+      if (goal) h += '<div class="rr-goal"><i style="width:' + (km / goal * 100).toFixed(1) + '%"></i></div><p>' + num(goal) + 'km까지 ' + num(Math.ceil(goal - km)) + 'km</p>';
+      if (g) { var c = K[g.b[0]]; h += '<p class="rr-gain"><b>' + (g.g >= 3600 ? fmtHM(g.g) : Math.floor(g.g / 60) + '분') + ' 단축</b> ' + esc(shortCourse(c, c.family)) + ' · ' + year(K[g.a[0]].date) + '년 ' + fmt(g.a[2]) + ' → ' + year(c.date) + '년 ' + fmt(g.b[2]) + '</p>'; }
+      return h + '</div><p class="rr-note">거리는 종목 이름 기준입니다. 단축 운영한 코스와 릴레이는 뺐습니다.' + (g ? ' 코스는 해마다 조금 다를 수 있습니다.' : '') + '</p>';
+    }
     function vSearch() {
       var h = '<h2>내 기록 찾기</h2><p class="rr-sub">이름을 넣으면 락앤런 대회 기록을 모두 모아 보여 줍니다.</p><form class="rr-flex" id="rr-sform"><input class="rr-input" id="rr-q" placeholder="이름 (예: 홍길동)" value="' + esc(S.q) + '" autocomplete="off"><button class="rr-btn">검색</button></form><div id="rr-sres" style="margin-top:16px"></div>';
       after.push(function () {
         var f = el.querySelector('#rr-sform');
         f.addEventListener('submit', function (e) { e.preventDefault(); S.q = el.querySelector('#rr-q').value.trim(); S.runner = null; doSearch(); });
+        loadRunners().catch(function () {}); // 미리 받아 두면 검색이 바로 끝남
         if (S.q) doSearch();
       });
       return h;
@@ -281,11 +319,24 @@
         if (!hit.length) { box.innerHTML = '<div class="rr-empty">"' + esc(S.q) + '" 이름의 기록이 없습니다.</div>'; return; }
         if (hit.length === 1) return profile(box, hit[0]);
         box.innerHTML = '<p class="rr-sub">' + hit.length + '명이 있습니다. 본인 기록을 골라 주세요(같은 이름이라도 생년월일이 다르면 따로 나옵니다).</p><table><thead><tr><th>이름</th><th>성별</th><th>첫 대회</th><th class="n">출전</th><th class="n">완주</th></tr></thead><tbody>' +
-          hit.map(function (x) { var recs = x[3].slice().sort(function (a, b) { return K[a[0]].date.localeCompare(K[b[0]].date); }); return '<tr class="rr-click" data-rid="' + x[0] + '"><td>' + esc(x[1]) + '</td><td>' + gName(x[2]) + '</td><td>' + esc(courseTitle(K[recs[0][0]])) + ' <span class="rr-muted">' + esc(C[K[recs[0][0]].contestId].seriesName) + '</span></td><td class="n">' + recs.length + '</td><td class="n">' + recs.filter(function (r) { return r[1] === 'FIN'; }).length + '</td></tr>'; }).join('') + '</tbody></table>';
+          hit.map(function (x) { var recs = byDate(x[3]); return '<tr class="rr-click" data-rid="' + x[0] + '"><td>' + esc(x[1]) + '</td><td>' + gName(x[2]) + '</td><td>' + esc(courseTitle(K[recs[0][0]])) + ' <span class="rr-muted">' + esc(C[K[recs[0][0]].contestId].seriesName) + '</span></td><td class="n">' + recs.length + '</td><td class="n">' + finCount(recs) + '</td></tr>'; }).join('') + '</tbody></table>';
       });
     }
+    // 같은 대회·같은 코스 완주자 가운데 같은 성별·연령대 순위 (10명 미만이면 표시하지 않음)
+    var PEER_MIN = 10;
+    function peerRank(r, rid) {
+      return getJSON('c/' + r[0] + '.json').then(function (d) {
+        var ix = {}; d.cols.forEach(function (c, i) { ix[c] = i; });
+        var me = d.rows.filter(function (x) { return x[ix.rid] === rid && x[ix.status] === 'FIN'; })[0];
+        if (!me || !me[ix.age] || !me[ix.g] || me[ix.sec] == null) return null;
+        var peers = d.rows.filter(function (x) { return x[ix.status] === 'FIN' && x[ix.sec] != null && x[ix.g] === me[ix.g] && x[ix.age] === me[ix.age]; });
+        if (peers.length < PEER_MIN) return null;
+        var rank = 1 + peers.filter(function (x) { return x[ix.sec] < me[ix.sec]; }).length;
+        return { group: me[ix.age] + ' ' + gName(me[ix.g]), rank: rank, n: peers.length, pct: Math.ceil(rank / peers.length * 100) };
+      }).catch(function () { return null; });
+    }
     function profile(box, p) {
-      var recs = p[3].slice().sort(function (a, b) { return K[b[0]].date.localeCompare(K[a[0]].date); });
+      var recs = byDate(p[3]).reverse();
       var fins = recs.filter(function (r) { return r[1] === 'FIN' && !K[r[0]].noRank; });
       var pb = {};
       fins.forEach(function (r) { var c = K[r[0]]; if (c.shortened) return; var k = c.family; if (!pb[k] || r[2] < pb[k][2]) pb[k] = r; });
@@ -299,11 +350,11 @@
       var h = (S.q && !S.single ? '<button class="rr-chip" id="rr-back">← 검색 결과</button>' : '') +
         '<h2 style="margin-top:12px">' + esc(p[1]) + ' <span class="rr-muted" style="font-size:15px;font-weight:600">' + gName(p[2]) + '</span></h2>' +
         (badges.length ? '<div class="rr-chips" style="margin-top:8px">' + badges.map(function (b) { return '<span class="rr-badge fin" style="font-size:12px;padding:4px 10px">' + esc(b) + '</span>'; }).join('') + '</div>' : '') +
-        '<div class="rr-tiles"><div class="rr-tile"><span>출전</span><b>' + recs.length + '회</b></div><div class="rr-tile"><span>완주</span><b>' + recs.filter(function (r) { return r[1] === 'FIN'; }).length + '회</b></div><div class="rr-tile"><span>출전한 대회</span><b>' + Object.keys(series).length + '개</b><em>시리즈 기준</em></div></div>';
+        '<div class="rr-tiles"><div class="rr-tile"><span>출전</span><b>' + recs.length + '회</b></div><div class="rr-tile"><span>완주</span><b>' + finCount(recs) + '회</b></div><div class="rr-tile"><span>출전한 대회</span><b>' + Object.keys(series).length + '개</b><em>시리즈 기준</em></div></div>' + distCard(recs);
       var pbk = Object.keys(pb).sort(function (a, b) { return famDist(b) - famDist(a); });
       h += '<div class="rr-cpsave"><button class="rr-btn" data-recimg="1" disabled>이미지로 저장</button><span class="rr-muted">내 기록을 이미지로 저장해 스토리에 공유해 보세요.</span></div>';
-      if (pbk.length) h += '<h3>코스별 최고 기록</h3><div class="rr-scroll"><table><thead><tr><th>코스</th><th class="n">최고 기록</th><th>대회</th><th class="n">순위</th></tr></thead><tbody>' +
-        pbk.map(function (k) { var r = pb[k], c = K[r[0]]; return '<tr><td>' + esc(C[c.contestId].seriesName) + ' ' + esc(famLabel(k)) + '</td><td class="n"><b>' + fmt(r[2]) + '</b></td><td>' + esc(courseTitle(c)) + '</td><td class="n">' + (r[3] ? r[3] + '위 / ' + num(c.stats.finishers) : '-') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      if (pbk.length) h += '<h3>코스별 최고 기록</h3><div class="rr-scroll"><table><thead><tr><th>코스</th><th class="n">최고 기록</th><th>대회</th><th class="n">순위</th><th class="n">같은 연령대</th></tr></thead><tbody>' +
+        pbk.map(function (k) { var r = pb[k], c = K[r[0]]; return '<tr><td>' + esc(C[c.contestId].seriesName) + ' ' + esc(famLabel(k)) + '</td><td class="n"><b>' + fmt(r[2]) + '</b></td><td>' + esc(courseTitle(c)) + '</td><td class="n">' + (r[3] ? r[3] + '위 / ' + num(c.stats.finishers) : '-') + '</td><td class="n" data-peer="' + esc(k) + '">…</td></tr>'; }).join('') + '</tbody></table></div><p class="rr-note">같은 연령대는 그 대회 같은 코스를 완주한 같은 성별·연령대 안의 순위입니다. 10명이 안 되면 표시하지 않습니다.</p>';
       h += '<h3>전체 기록</h3><div class="rr-scroll"><table><thead><tr><th>날짜</th><th>대회</th><th>코스</th><th class="n">기록</th><th class="n">전체 순위</th><th class="n">성별 순위</th></tr></thead><tbody>' +
         recs.map(function (r) { var c = K[r[0]], ct = C[c.contestId]; var isPb = pb[c.family] === r && fins.filter(function (x) { return K[x[0]].family === c.family; }).length > 1;
           return '<tr><td>' + c.date + '</td><td>' + esc(ct.title) + '</td><td>' + esc(c.label) + '</td><td class="n">' + (r[1] === 'FIN' ? fmt(r[2]) + (isPb ? ' <span class="rr-pb">PB</span>' : '') : statusBadge(r[1])) + '</td><td class="n">' + (r[3] && !c.noRank ? r[3] + ' / ' + num(c.stats.finishers) : '-') + '</td><td class="n">' + (r[4] && !c.noRank ? r[4] + '위' : '-') + '</td></tr>'; }).join('') + '</tbody></table></div>';
@@ -312,9 +363,13 @@
       var back = box.querySelector('#rr-back'); if (back) back.addEventListener('click', function () { S.runner = null; doSearch(); });
       box._rv = null;
       var first = recs[recs.length - 1];
-      recImage({ name: p[1], gender: gName(p[2]), since: first ? year(K[first[0]].date) : '', starts: recs.length, fins: recs.filter(function (r) { return r[1] === 'FIN'; }).length, series: Object.keys(series), badges: badges,
-        pbs: pbk.map(function (k) { var r = pb[k], c = K[r[0]]; return { n: shortCourse(c, k), y: year(c.date), t: fmt(r[2]) }; }),
-        recent: recs.slice(0, 4).map(function (r) { var c = K[r[0]]; return { n: year(c.date) + ' ' + shortCourse(c, c.family), t: r[1] === 'FIN' ? fmt(r[2]) : r[1] }; }) }).then(function (cv) {
+      Promise.all(pbk.map(function (k) { return peerRank(pb[k], p[0]); })).then(function (list) {
+        var peer = {}; pbk.forEach(function (k, i) { peer[k] = list[i]; });
+        box.querySelectorAll('[data-peer]').forEach(function (td) { var q = peer[td.getAttribute('data-peer')]; td.innerHTML = q ? esc(q.group) + ' ' + q.rank + '위 / ' + num(q.n) + (topPct(q) ? ' <b style="white-space:nowrap">' + topPct(q) + '</b>' + posBar(q.pct) : '') : '-'; });
+        return peer;
+      }).then(function (peer) { return recImage({ name: p[1], gender: gName(p[2]), since: first ? year(K[first[0]].date) : '', km: Math.floor(totalKm(recs)), starts: recs.length, fins: finCount(recs), series: Object.keys(series), badges: badges,
+        pbs: pbk.map(function (k) { var r = pb[k], c = K[r[0]]; return { n: shortCourse(c, k), y: year(c.date), t: fmt(r[2]), s: topPct(peer[k]) ? peer[k].group + ' ' + topPct(peer[k]) : '' }; }),
+        recent: recs.slice(0, 4).map(function (r) { var c = K[r[0]]; return { n: year(c.date) + ' ' + shortCourse(c, c.family), t: r[1] === 'FIN' ? fmt(r[2]) : r[1] }; }) }); }).then(function (cv) {
         if (!box.isConnected) return;
         box._rv = cv; box._rname = 'MY_RECORDS_' + p[1] + '.png';
         var b = box.querySelector('[data-recimg]'); if (b) b.disabled = false;
@@ -324,11 +379,11 @@
 
     // ---------- 4. CP 예상 도착 ----------
     function vCp() {
-      var ok = function (f) { return f.courses.some(function (id) { var c = K[id]; return !c.shortened && !c.noRank && c.cpNames.length && c.stats.finishers >= 20; }); };
+      var ok = function (f) { return f.courses.some(function (id) { return hasCp(K[id]); }); };
       var fams = famsOf(S.series, ok);
       var h = '<h2>CP 예상 도착 시간</h2><p class="rr-sub">목표 완주 기록을 고르면, 지난 대회에서 비슷한 기록으로 완주한 선수들의 CP 통과 기록으로 지점별 예상 시각을 계산합니다.</p>' + seriesChips() + familyChips(fams);
       var f = F[S.family]; if (!f) return h + '<div class="rr-empty">CP 기록이 있는 코스가 없습니다.</div>';
-      var cands = f.courses.map(function (id) { return K[id]; }).filter(function (c) { return !c.shortened && !c.noRank && c.cpNames.length && c.stats.finishers >= 20; });
+      var cands = f.courses.map(function (id) { return K[id]; }).filter(hasCp);
       if (!cands.some(function (c) { return c.id === S.cpCourse; })) S.cpCourse = cands[cands.length - 1].id;
       var c = K[S.cpCourse];
       if (S.cpTarget == null || S.cpTarget < c.stats.best || S.cpTarget > c.stats.last) S.cpTarget = Math.round(c.stats.median / 900) * 900;
@@ -398,7 +453,7 @@
         g.textAlign = 'left';
         font(800, 38); g.fillStyle = YEL; g.fillText('MY RECORDS', P, 270);
         font(800, 84); g.fillStyle = '#fff'; g.fillText(fit(d.name, W - P * 2), P, 356);
-        font(400, 32); g.fillStyle = '#bdbdbd'; g.fillText((d.since ? 'since ' + d.since + ' · ' : '') + d.gender, P, 410);
+        font(400, 32); g.fillStyle = '#bdbdbd'; g.fillText((d.since ? 'since ' + d.since + ' · ' : '') + d.gender + (d.km ? ' · 완주 거리 ' + num(d.km) + 'km' : ''), P, 410);
         // 숫자 박스
         g.fillStyle = YEL; g.fillRect(P, 456, W - P * 2, 200);
         var colW = (W - P * 2) / 3;
@@ -431,7 +486,8 @@
           rows.forEach(function (x) {
             if (y + 84 > LIMIT) return;
             var by = y + 54;
-            font(400, 34); g.fillStyle = '#fff'; g.fillText(fit(x.n, W - P * 2 - 330), P, by);
+            font(400, 34); g.fillStyle = '#fff'; g.fillText(fit(x.n, W - P * 2 - 330), P, x.s ? by - 16 : by);
+            if (x.s) { font(700, 25); g.fillStyle = YEL; g.fillText(x.s, P, by + 18); }
             g.textAlign = 'right';
             if (x.y) { font(400, 30); g.fillStyle = '#8f8f8f'; g.fillText(x.y, W - P - 220, by); }
             font(800, 38); g.fillStyle = bold ? '#fff' : '#d9d9d9'; g.fillText(x.t, W - P, by);
